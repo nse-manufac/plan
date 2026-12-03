@@ -34,15 +34,15 @@ const rec = (id, orderId, process, qty) => {
   };
 };
 
-async function boot(page, orders, records) {
+async function boot(page, orders, records, extra = {}) {
   await page.setViewportSize({ width: 1400, height: 1000 });
-  await page.addInitScript(([k, o, r]) => localStorage.setItem(k, JSON.stringify({
+  await page.addInitScript(([k, o, r, ex]) => localStorage.setItem(k, JSON.stringify(Object.assign({
     version: 1, deviceName: 't',
     // support เป็น null ตามค่าตั้งต้นของแอป — เป็นฉากของข้อ "ขั้นที่ยังไม่ตั้งจำนวนวัน"
     deadlineOffsets: { winding: 10, assembly: 17, support: null, inspection: 24, shipping: 28 },
     chartPref: { mode: '14', from: '', to: '', hidden: [] },
     orders: o, records: r, deliveryNotes: [], deltaWip: [], importHistory: []
-  })), [K_STATE, orders, records]);
+  }, ex))), [K_STATE, orders, records, extra]);
   await page.goto(APP);
   await waitReady(page);
 }
@@ -155,4 +155,37 @@ test('สองหน้าให้เลขเดียวกันเสม�
   expect((await dayAging(page, 'PO-1').innerText()).trim(), 'เลขต้องเท่ากันทั้งสองหน้า').toBe(onEntry);
   expect(entryCls, 'หน้าคีย์ยอดอยู่แท็บ winding').toContain('red');
   expect(await cls(dayAging(page, 'PO-1')), 'หน้ายอดรายวันอยู่แท็บส่งของ').toContain('green');
+});
+
+test('A3 — ขั้นนับแยกที่มีคนกรอกจำนวนวันไว้ ต้องเป็นเลขเปล่า ไม่ระบายสี', async ({ page }) => {
+  /* 🚨 ผู้ตรวจ #147 จับได้ — `deadlineOffsets[process]` ไม่ยกเว้นขั้นนับแยก และแผงตั้งค่า
+     วาดช่องจำนวนวันให้ขั้นนับแยกด้วย (เจ้าของสั่งเผื่อไว้ 20 ก.ย. 2026) ค่านั้นยังลงคอลัมน์
+     deadline ของรายงาน Excel = มีเหตุให้คนกรอกจริง · กรอกแล้วแท็บนั้นจะแดงทุกใบตลอดไป
+     เพราะยอดขั้นนับแยกไม่มีทางถึง `orderQty` (A3 · A5)
+     ⚠️ ต้องตั้ง offset ของขั้นนับแยกไว้จริง — ค่าตั้งต้นเป็น null แล้วข้อนี้เขียวเองโดยไม่ได้ตรวจอะไร
+     ⚠️ และต้องวัดแท็บในสายคู่ไปด้วย ไม่งั้นการถอดสีทั้งฟังก์ชันก็เขียวเหมือนกัน */
+  const PROCS = [
+    { id: 'winding', label: 'Winding/Trimming', short: 'Winding' },
+    { id: 'repair', label: 'งานซ่อม (นับแยก)', short: 'ซ่อม', standalone: true },
+    { id: 'assembly', label: 'Assembly', short: 'Assembly' },
+    { id: 'support', label: 'Support', short: 'Support' },
+    { id: 'inspection', label: 'Inspection', short: 'Inspection' },
+    { id: 'shipping', label: 'ส่งของ (Shipping)', short: 'Shipping' }
+  ];
+  await boot(page, [order('PO-1', 1000, daysAgo(8))], [], {
+    processes: PROCS,
+    deadlineOffsets: { winding: 10, assembly: 17, support: null, inspection: 24, shipping: 28, repair: 5 }
+  });
+  await page.click('.tab-btn[data-tab="entry"]');
+  await page.waitForTimeout(250);
+
+  const cell = entryAging(page, 'PO-1');
+  expect((await cell.innerText()).trim(), 'แท็บในสาย — เลขอายุงาน').toBe('8');
+  expect(await cls(cell), 'winding 10 วัน เหลือ 2 วัน ต้องเหลือง').toContain('amber');
+
+  await page.click('#procBtn-repair');
+  await page.waitForTimeout(250);
+  expect((await cell.innerText()).trim(), 'เลขต้องเท่าเดิม').toBe('8');
+  expect(await cell.locator('.badge').count(),
+    'ขั้นนับแยกต้องไม่มีป้ายสีเลย — ไม่ใช่แดงเพราะอายุงานเกิน 5 วัน').toBe(0);
 });

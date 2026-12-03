@@ -4426,7 +4426,12 @@ function agingCell(orderDate, ref, statusCode, process, stageDone){
   const aging = daysBetween(orderDate, ref);
   if(aging==null) return '—';
   const txt = numFmt(aging);
-  const off = state.deadlineOffsets[process];
+  /* 🚨 ขั้นนับแยกไม่ถูกตัดสินด้วยกำหนดวัน (A3 · A5) — ที่นี่แปลว่า "สายการผลิต" จึงต้องไม่รวมมัน
+   *    แผงตั้งค่าวาดช่องจำนวนวันให้ขั้นนับแยกด้วย (เจ้าของสั่งเผื่อไว้ 20 ก.ย. 2026) และค่านั้นลง
+   *    คอลัมน์ deadline ของรายงาน Excel = มีเหตุให้คนกรอกจริง · กรอกแล้วแท็บนั้นแดงทุกใบตลอดไป
+   *    เพราะยอดขั้นนับแยกไม่มีทางถึง `orderQty` จึงไม่มีทางเข้าเงื่อนไข `stageDone` (ผู้ตรวจ #147) */
+  const sp = PROCESS_BY_ID[process];
+  const off = sp && sp.standalone ? null : state.deadlineOffsets[process];
   if(statusCode==='done' || stageDone) return `<span class="badge green">${txt}</span>`;
   if(off==null) return txt;
   if(aging > off) return `<span class="badge red">${txt}</span>`;
