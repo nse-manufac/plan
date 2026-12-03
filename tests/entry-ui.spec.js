@@ -105,20 +105,23 @@ test('ป้ายเตือนยอดสะสมเกินขั้น�
 
 // ── 2. คอลัมน์ Aging ───────────────────────────────────────────────
 
-test('Aging = จำนวนวันนับจากวันสั่งถึงวันนี้ และสีตามเกณฑ์กำหนดส่งของ', async ({ page }) => {
-  // เกณฑ์ส่งของ 28 วัน — เกิน 28 แดง · เหลือไม่เกิน 3 วันเหลือง · ที่เหลือเขียว (เหมือน Dashboard)
+test('Aging = จำนวนวันนับจากวันสั่งถึงวันนี้ และสีตามกำหนดของขั้นที่เลือกอยู่', async ({ page }) => {
+  /* 3 ธ.ค. 2569 เจ้าของสั่งเปลี่ยนฐานของสี จากกำหนดส่ง (28) เป็นกำหนดของขั้นที่เลือกดู
+     แท็บตั้งต้นคือขั้นแรกของสาย = winding 10 วัน — เกิน 10 แดง · เหลือไม่เกิน 3 วันเหลือง · ที่เหลือเขียว
+     ⚠️ ของเดิมสามใบนี้เขียวหมดจนถึงวันที่ 24 · เกณฑ์รายขั้นกับผลพ่วงของมัน
+        อยู่ที่ `tests/aging-stage-deadline.spec.js` */
   await openEntry(page, [
-    order('PO-NEW', 1000, 'TUE-U', daysAgo(10)),
-    order('PO-NEAR', 1000, 'TUE-U', daysAgo(26)),
-    order('PO-LATE', 1000, 'TUE-U', daysAgo(40))
+    order('PO-NEW', 1000, 'TUE-U', daysAgo(4)),
+    order('PO-NEAR', 1000, 'TUE-U', daysAgo(8)),
+    order('PO-LATE', 1000, 'TUE-U', daysAgo(15))
   ]);
   const badge = po => cellOf(page, po, 'aging').locator('.badge');
-  expect(await cellOf(page, 'PO-NEW', 'aging').innerText()).toBe('10');
+  expect(await cellOf(page, 'PO-NEW', 'aging').innerText()).toBe('4');
   expect(await badge('PO-NEW').getAttribute('class')).toContain('green');
-  expect(await cellOf(page, 'PO-NEAR', 'aging').innerText()).toBe('26');
+  expect(await cellOf(page, 'PO-NEAR', 'aging').innerText()).toBe('8');
   expect(await badge('PO-NEAR').getAttribute('class'), 'เหลือ 2 วัน').toContain('amber');
-  expect(await cellOf(page, 'PO-LATE', 'aging').innerText()).toBe('40');
-  expect(await badge('PO-LATE').getAttribute('class'), 'เกินกำหนด').toContain('red');
+  expect(await cellOf(page, 'PO-LATE', 'aging').innerText()).toBe('15');
+  expect(await badge('PO-LATE').getAttribute('class'), 'เกินกำหนดของขั้นนี้').toContain('red');
 });
 
 test('Aging — ทุกหน้าที่โชว์ช่องนี้ ต้องคิดจาก agingCell() ตัวเดียว', async ({ page }) => {

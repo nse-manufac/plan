@@ -1086,21 +1086,25 @@ test('A5 — ส่งของครบแล้ว ต้องชนะทุ
  *   · ครอบแล้วห้ามกลบเงียบ — ต้องมีป้ายฟ้องว่ามีใบคีย์เกิน **และใบที่ไม่เกินต้องไม่ขึ้นป้าย**
  */
 
-test('A4 — สีช่อง Aging ต้องมาจาก deadlineOffsets.shipping ไม่ใช่เลขตายตัว', async ({ page }) => {
-  // seedState ตั้ง shipping = 28 → ค้างเกิน 28 วันแดง · เหลือถึงกำหนด ≤3 วันเหลือง · นอกนั้นเขียว
-  // เรียงตาม orderDate จากเก่าไปใหม่ → 30, 26, 5 วัน
-  await openApp(page, [], [agingOrder('O1', 30), agingOrder('O2', 26), agingOrder('O3', 5)]);
+test('A4 — สีช่อง Aging ต้องมาจาก deadlineOffsets ของขั้นที่เลือกดู ไม่ใช่เลขตายตัว', async ({ page }) => {
+  /* 3 ธ.ค. 2569 เจ้าของสั่งให้สีเทียบกับกำหนดของขั้นที่หน้านั้นเลือกดู ไม่ใช่กำหนดส่งตัวเดียว
+     `agingColors()` อ่านที่หน้าคีย์ยอด ซึ่งตั้งต้นอยู่ขั้นแรกของสาย = winding 10 วันของ seedState
+     → เกิน 10 แดง · เหลือถึงกำหนด ≤3 วันเหลือง · นอกนั้นเขียว
+     เรียงตาม orderDate จากเก่าไปใหม่ → 15, 8, 4 วัน */
+  await openApp(page, [], [agingOrder('O1', 15), agingOrder('O2', 8), agingOrder('O3', 4)]);
   await gotoDaily(page);
 
-  expect(await agingColumn(page), 'ตัวเลขอายุงานต้องไม่เปลี่ยนเพราะการระบายสี').toEqual(['30', '26', '5']);
-  expect(await agingColors(page), 'ค้างเกินกำหนดส่งของต้องแดง · ใกล้ถึงกำหนดต้องเหลือง · ยังสบายต้องเขียว')
+  expect(await agingColumn(page), 'ตัวเลขอายุงานต้องไม่เปลี่ยนเพราะการระบายสี').toEqual(['15', '8', '4']);
+  expect(await agingColors(page), 'เกินกำหนดของขั้นนี้ต้องแดง · ใกล้ถึงกำหนดต้องเหลือง · ยังสบายต้องเขียว')
     .toEqual(['red', 'amber', 'green']);
 });
 
-test('A4 — ยังไม่ตั้งจำนวนวันกำหนดส่งของ ช่อง Aging ต้องไม่ระบายสี ห้ามเดาว่าเป็น 0', async ({ page }) => {
-  // shipping = null คือ "ยังไม่กำหนด" ถ้าเผลอตีความเป็น 0 ทุกใบจะแดงตั้งแต่วันสั่ง
+test('A4 — ขั้นที่ยังไม่ตั้งจำนวนวัน ช่อง Aging ต้องไม่ระบายสี ห้ามเดาว่าเป็น 0', async ({ page }) => {
+  // null คือ "ยังไม่กำหนด" ถ้าเผลอตีความเป็น 0 ทุกใบจะแดงตั้งแต่วันสั่ง
+  // ⚠️ ต้องล้างของ **ขั้นที่หน้านั้นเลือกดู** (winding) ตั้งแต่ 3 ธ.ค. 2569 ที่สีเทียบรายขั้น
+  //    ล้าง shipping เหมือนเดิมแล้วแท็บ winding ยังมีกำหนด 10 วัน ด่านนี้จะไม่มีฟันเลย
   const st = seedState([], [agingOrder('O1', 30), agingOrder('O2', 1)]);
-  st.deadlineOffsets.shipping = null;
+  st.deadlineOffsets.winding = null;
   await page.addInitScript(([key, s]) => {
     localStorage.setItem(key, JSON.stringify(s));
   }, [K_STATE, st]);
