@@ -2550,7 +2550,7 @@ function renderEntryTable(){
       <td class="left">${escapeHtml(o.poNo)}</td>
       <td class="left">${escapeHtml(o.pn)}</td>
       <td>${numFmt(o.orderQty)}</td>
-      <td data-aging>${agingCell(o.orderDate, ref, st.code, currentProcess, cum >= o.orderQty)}</td>
+      <td data-aging>${agingCell(o.orderDate, ref, st.code, currentProcess)}</td>
       <td><span class="cum">${numFmt(cum)}</span>${warn?' <span class="badge amber" title="ยอดสะสมเกินขั้นตอนก่อนหน้า">⚠</span>':''}</td>
       <td class="rem">${numFmt(remaining)}</td>
       <td>${isShip
@@ -2578,7 +2578,7 @@ function renderEntryTable(){
   });
 
   document.getElementById('entryTable').innerHTML =
-    `<thead><tr><th>#</th><th>สัปดาห์</th><th>PO No.</th><th>P/N</th><th>Order Qty</th><th title="อายุงาน — จำนวนวันนับจากวันที่สั่งถึง &quot;วันนี้&quot; · สีเทียบกับกำหนดของขั้นที่เลือกอยู่ ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี">Aging<br>(วัน)</th>
+    `<thead><tr><th>#</th><th>สัปดาห์</th><th>PO No.</th><th>P/N</th><th>Order Qty</th><th title="อายุงาน — จำนวนวันนับจากวันที่สั่งถึง &quot;วันนี้&quot; · สีเทียบกับกำหนดของขั้นที่เลือกอยู่ ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี · เขียว = ยังไม่เลยกำหนดเท่านั้น ใบที่ทำครบแล้วแต่เลยกำหนดก็ยังแดง">Aging<br>(วัน)</th>
      <th>สะสม ${escapeHtml(procLabel)}</th><th>คงเหลือ</th><th>${isShip ? 'ยอดวันนี้<br><span class="small">(แก้ที่ใบส่งสินค้า)</span>' : 'ยอดวันนี้'}</th>
      <th>หมายเหตุ</th></tr></thead>
      <tbody>${rowsHtml || emptyRow(10,'ไม่พบบรรทัดแผนงาน — นำเข้าแผนงานก่อน หรือปรับตัวกรอง')}</tbody>`;
@@ -3346,9 +3346,9 @@ function renderDayTable(){
             + `<b>${escapeHtml(String(todayVal))}</b></td>`)
       /* ⚠️ ส่ง `ref` ตัวเดียวกับหน้าคีย์ยอด (= วันนี้) ไม่ใช่วันที่เลือกบนจอ
          ไม่งั้นใบเดียวกันขึ้นอายุงานไม่ตรงกันสองหน้า ทุกครั้งที่มีคนคีย์ย้อนหลัง
-         ⚠️ สถานะของใบยังคิดอยู่ เพราะ `agingCell()` ใช้ `st.code` ตัดสินสีของใบที่ส่งครบแล้ว
-         และข้อความเต็มไปอยู่ใน `title` ของช่อง — ป้ายถูกถอดออกจากจอ ไม่ได้ถูกถอดออกจากข้อมูล */
-      + `<td data-aging title="${stTip}">${agingCell(o.orderDate, ref, st.code, dayProcess, cum >= o.orderQty)}</td></tr>`;
+         ⚠️ สถานะของใบยังคิดอยู่ และข้อความเต็มไปอยู่ใน `title` ของช่อง — ป้ายถูกถอดออกจากจอ
+         ไม่ได้ถูกถอดออกจากข้อมูล · `st.code` ที่ส่งให้ `agingCell()` เหลือหน้าที่เดียวคือป้าย "วันที่ผิด" */
+      + `<td data-aging title="${stTip}">${agingCell(o.orderDate, ref, st.code, dayProcess)}</td></tr>`;
   });
 
   /* ข้อความต้องตัดสินจาก "มีใบที่ตรงกี่ใบ" ไม่ใช่จากปุ่มที่ถูกกด และต้องแนะทางที่กดแล้วได้ผล
@@ -3375,7 +3375,7 @@ function renderDayTable(){
        ⚠️ **เขียนว่า "ปกติตรงกับ" ห้ามเขียนว่า "คือ"** — ช่องสัปดาห์คือ *ชื่อชีต* ของไฟล์ลูกค้า
           (`week: name.trim()`) หนึ่งค่าต่อชีต ส่วน Aging คิดจาก `o.orderDate` **รายใบ**
           ไม่มีอะไรบังคับให้สองวันตรงกัน · ยืนยันเกินหลักฐานแล้วคนที่ลองลบวันเองจะคิดว่า Aging เพี้ยน */
-    + `<th title="อายุงาน — จำนวนวันนับจากวันที่สั่งของใบนั้นถึง &quot;วันนี้&quot; ไม่ใช่ถึงวันที่เลือกดู · ปกติตรงกับวันที่ท้ายช่อง &quot;สัปดาห์&quot; · สีเทียบกับกำหนดของขั้นที่เลือกดู ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี · เอาเมาส์ชี้ที่ช่องเพื่อดูสถานะของใบ">Aging</th></tr></thead>`
+    + `<th title="อายุงาน — จำนวนวันนับจากวันที่สั่งของใบนั้นถึง &quot;วันนี้&quot; ไม่ใช่ถึงวันที่เลือกดู · ปกติตรงกับวันที่ท้ายช่อง &quot;สัปดาห์&quot; · สีเทียบกับกำหนดของขั้นที่เลือกดู ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี · เขียว = ยังไม่เลยกำหนดเท่านั้น ใบที่ทำครบแล้วแต่เลยกำหนดก็ยังแดง · เอาเมาส์ชี้ที่ช่องเพื่อดูสถานะของใบ">Aging</th></tr></thead>`
     + `<tbody>${rowsHtml || emptyRow(10, emptyMsg)}</tbody><tfoot><tr>`
     /* ⚠️ ต้องบอกจำนวนใบที่ถูกซ่อน ไม่ใช่ปล่อยให้คนติ๊กสวิตช์แล้วนับเอง
        ข้อความคงที่ใต้หัวข้อบอก "กติกา" แต่ไม่ได้บอก "ของวันนี้มีกี่ใบ" ซึ่งเป็นสิ่งที่คนอ่านอยากรู้
@@ -4416,11 +4416,13 @@ function renderFilterOptions(){
 
 /* ช่อง Aging — ระบายสีให้กวาดตาเจอใบที่ค้างนานได้ทันที (issue #41)
  * 🔒 สีเทียบกับกำหนดของ **ขั้นที่หน้านั้นกำลังเลือกดู** ไม่ใช่กำหนดส่ง — เจ้าของสั่ง 3 ธ.ค. 2569
- * 🚨 `stageDone` (ยอดสะสมของขั้นนั้น >= ยอดสั่ง) ต้องเขียวด้วย ไม่ใช่ดูแต่ `done` ของทั้งใบ
- *    ไม่งั้นใบที่ทำขั้นนั้นเสร็จไปนานแล้วจะแดงค้างบนแท็บนั้นตลอด เพราะใบยังไม่ส่งของ
+ * 🚨 **สีตอบคำถามเรื่องวันอย่างเดียว — "ทำครบแล้ว" ห้ามทาเขียว** เจ้าของสั่ง 4 ธ.ค. 2569
+ *    เขียวมีความหมายเดียวคือ "ยังไม่เลยกำหนดของขั้นนี้" · ขั้นที่ทำครบแล้วแต่เลยกำหนดไปแล้วต้องยังแดง
+ *    ไม่งั้นเขียวแปลได้สองอย่างในคอลัมน์เดียว แล้วคนอ่านแยกไม่ออกว่าอันไหนเป็นอันไหน
+ * ⚠️ ป้าย "วันที่ผิด" ยังเขียวได้ถ้าใบส่งครบแล้ว — เป็นป้ายบอกข้อมูลเสีย ไม่ใช่คำตอบเรื่องกำหนดวัน
  * ⚠️ ขั้นที่ยังไม่ตั้งจำนวนวัน (null/undefined) ห้ามเดาเป็น 0 → เลขเปล่าไม่มีสี (A4)
  * เหตุผลเต็ม · กฎเดิมที่ถูกแทน · ผลพ่วงที่เจ้าของรับไว้: CLAUDE.md ค้นด้วย `สีของช่อง Aging` */
-function agingCell(orderDate, ref, statusCode, process, stageDone){
+function agingCell(orderDate, ref, statusCode, process){
   if(implausibleDate(orderDate, ref))
     return `<span class="badge ${statusCode==='done' ? 'green' : 'red'}" title="วันที่สั่ง ${escapeHtml(String(orderDate))} เป็นไปไม่ได้ — ตรวจไฟล์แผน แล้วกด &quot;ดึงข้อมูลใหม่ทั้งหมด&quot; ในหน้าข้อมูล &amp; แชร์">วันที่ผิด</span>`;
   const aging = daysBetween(orderDate, ref);
@@ -4429,10 +4431,9 @@ function agingCell(orderDate, ref, statusCode, process, stageDone){
   /* 🚨 ขั้นนับแยกไม่ถูกตัดสินด้วยกำหนดวัน (A3 · A5) — ที่นี่แปลว่า "สายการผลิต" จึงต้องไม่รวมมัน
    *    แผงตั้งค่าวาดช่องจำนวนวันให้ขั้นนับแยกด้วย (เจ้าของสั่งเผื่อไว้ 20 ก.ย. 2026) และค่านั้นลง
    *    คอลัมน์ deadline ของรายงาน Excel = มีเหตุให้คนกรอกจริง · กรอกแล้วแท็บนั้นแดงทุกใบตลอดไป
-   *    เพราะยอดขั้นนับแยกไม่มีทางถึง `orderQty` จึงไม่มีทางเข้าเงื่อนไข `stageDone` (ผู้ตรวจ #147) */
+   *    เพราะยอดขั้นนับแยกไม่ได้ไหลมาจากขั้นไหนและไม่ได้ส่งต่อให้ขั้นไหน กำหนดของมันจึงไม่ได้แปลว่าช้า (ผู้ตรวจ #147) */
   const sp = PROCESS_BY_ID[process];
   const off = sp && sp.standalone ? null : state.deadlineOffsets[process];
-  if(statusCode==='done' || stageDone) return `<span class="badge green">${txt}</span>`;
   if(off==null) return txt;
   if(aging > off) return `<span class="badge red">${txt}</span>`;
   if(off - aging <= 3) return `<span class="badge amber">${txt}</span>`;

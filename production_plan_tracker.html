@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-03.1">
+<meta name="app-version" content="2026-12-04.1">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -650,7 +650,8 @@
       · ตรงนั้นช่อง &quot;—&quot; คือวันนั้นไม่มีใครคีย์ ส่วน &quot;0&quot; คือมีคนคีย์ไว้ว่าผลิตศูนย์
       · <b>คอลัมน์ Aging คืออายุงานนับถึง &quot;วันนี้&quot; ไม่ใช่ถึงวันที่เลือก</b>
       เอาเมาส์ชี้ที่ช่องเพื่อดูสถานะของใบนั้น ซึ่งเป็นสถานะ ณ วันนี้เหมือนกัน
-      · <b>สีของช่องนั้นเทียบกับกำหนดของขั้นที่เลือกดู</b> ขั้นที่ยังไม่ได้ตั้งจำนวนวันในหน้าข้อมูล &amp; แชร์ จะเป็นเลขเปล่าไม่มีสี</div>
+      · <b>สีของช่องนั้นเทียบกับกำหนดของขั้นที่เลือกดู</b> ขั้นที่ยังไม่ได้ตั้งจำนวนวันในหน้าข้อมูล &amp; แชร์ จะเป็นเลขเปล่าไม่มีสี
+      · <b>เขียวแปลว่า &quot;ยังไม่เลยกำหนดของขั้นนี้&quot; เท่านั้น</b> ใบที่ทำครบแล้วแต่เลยกำหนดไปแล้ว ช่องยังแดง</div>
     <div class="row filters">
       <div class="field">
         <label>วันที่</label>
@@ -1131,7 +1132,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-03.1"></script>
-<script src="app.js?v=2026-12-03.1"></script>
+<script src="core/dates.js?v=2026-12-04.1"></script>
+<script src="app.js?v=2026-12-04.1"></script>
 </body>
 </html>
