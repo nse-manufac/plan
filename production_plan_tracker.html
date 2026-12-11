@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-04.1">
+<meta name="app-version" content="2026-12-11.1">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -343,35 +343,71 @@
   .wtdr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .wtdr .qt{font-weight:700;text-align:right;}
   .wtdr .pc{color:var(--text-dim);text-align:right;min-width:42px;}
-  .wtlate{margin-top:14px;border-top:1px solid var(--border);padding-top:10px;}
-  .wtlh{font-size:12.5px;font-weight:700;margin-bottom:6px;}
-  /* ⚠️ สองบรรทัดต่อแถว ไม่ใช่สามคอลัมน์ — บรรทัดบนคือ PO กับจำนวนวัน (ทั้งคู่ nowrap)
-     บรรทัดล่างคือ P/N · หน่วย · ค้างที่ ซึ่งกินเต็มความกว้างของตัวเอง
-     ของเดิมช่องกลางเป็นช่องเดียวที่ยอมหาย พอเติม P/N เข้าไป "ค้างที่ <ขั้น>" ก็ถูกตัดหาย
-     ที่จอ 1024 ซึ่งเป็นจอหน้างาน (ผู้ตรวจ #132 รอบ 11 วัดได้ ช่องมี 199px แต่ต้องใช้ 207–268px)
-     กล่องไม่มี max-height จึงมีที่ในแนวตั้งอยู่แล้ว · ความยาว P/N กับชื่อขั้นตั้งเองได้
-     การแย่งที่กันในบรรทัดเดียวจึงไม่มีทางพอแน่นอน */
-  .wtlr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;
-    padding:4px 0;border-bottom:1px dashed var(--border);font-size:12.5px;}
-  .wtlr:last-child{border-bottom:none;}
-  .wtlr .po{font-weight:700;white-space:nowrap;}
-  /* ⚠️ `display:block` ต้องเขียนไว้ตรงนี้เอง — เมื่อก่อนมันพึ่งกฎกลาง `.wh{display:flex}`
-     ของแดชบอร์ดโดยบังเอิญ ซึ่งถูกลบไปพร้อมแท็บนั้น 12 พ.ย. 2569 · ปล่อยเป็น inline
-     แล้ว text-overflow:ellipsis ไม่ทำงาน และบรรทัดนี้จะไม่กินเต็มแถว
-     🚨 **และ `text-overflow:ellipsis` ของบรรทัดนี้ "เพิ่งเริ่มทำงานจริง" ในใบนี้**
-        บน `main` บรรทัดนี้เป็น flex container (ได้ `display:flex` มาจากกฎกลาง) ซึ่ง `ellipsis`
-        ไม่มีผลกับ flex container · P/N ยาว ๆ จึงเคยดันแถวออกไป ตอนนี้ถูกตัดด้วย `…` แทน
-        **ไปทางที่ตั้งใจ** (ผู้ตรวจ #134 รอบ 6 วัดแล้วว่า `scrollWidth == clientWidth` คือไม่ล้น)
-        แต่เป็น **การเปลี่ยนที่ตาเห็นบนกล่องที่คนอ่านตัวจริงใช้** จึงต้องจดไว้ ไม่ใช่ปล่อยให้
-        คอมเมนต์เล่าแต่เรื่อง padding (ผู้ตรวจ #134 รอบ 15)
-     ⚠️ **กฎกลางตัวนั้นยังแจก `padding-bottom:14px` + `border-bottom:1px` ให้บรรทัดนี้
-        โดยบังเอิญด้วย การลบมันจึงเปลี่ยนรูปของกล่อง "ใบที่ล่าช้านานที่สุด" ไปจริง**
-        ผู้ตรวจ #134 รอบ 12 วัดได้ **แถวสูง 50px ไม่มีเส้น** ที่สาขานี้ · แปะกฎเดิมกลับได้
-        **65px มีเส้นทึบ 1px** · ของใหม่สะอาดกว่าเพราะแถวมีเส้นประของตัวเองอยู่แล้ว (`.wtlr`)
-        **ไม่ได้เอากลับโดยตั้งใจ** — ถ้าเจ้าของว่ากล่องเตี้ยลงแล้วอ่านยาก จุดแก้คือเพิ่ม
-        `padding-bottom` ที่ `.wtlr .wh` ตรงนี้ ไม่ใช่เอากฎกลางของแท็บที่ถูกลบกลับมา */
-  .wtlr .wh{display:block;grid-column:1/-1;color:var(--text-dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .wtlr .dd{font-weight:700;color:var(--red);white-space:nowrap;text-align:right;}
+  /* ---------- ส่วนล่าง "ใบที่เลยกำหนดส่ง" (เจ้าของเคาะ 11 ธ.ค. 2569 · ลอกจาก mock ที่ตรวจผ่าน) ----------
+     อยู่ในพาเนลเดียวกับกราฟคู่บน · รายการซ้าย กราฟของใบที่เลือกขวา
+     ⚠️ จุดซ้อนเป็นของตัวเอง (@container ที่ส่วนล่างกว้าง < 680px) ไม่ใช่ 900 ของ .wtpair —
+        จอหน้างาน 1024 ซูม 125% (= 819px) ต้องยังเป็นสองคอลัมน์ · ต้องการ Chrome 105+
+     ⚠️ ชื่อ .wtlate .wtlh .wtlr ว่างแล้ว (กล่อง 5 แถวเดิมใต้โดนัท) แต่ห้ามเอากลับมาใช้กับของใหม่ */
+  .ldsec{border-top:1px solid var(--border);margin-top:16px;padding-top:16px;container-type:inline-size;}
+  .ldhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+  .ldhead h3{margin:0 0 8px;}
+  .ldhead .cnt{font-size:13px;color:var(--text-dim);}
+  .ldgrid{display:grid;grid-template-columns:clamp(280px,30%,340px) minmax(0,1fr);gap:16px;align-items:start;}
+  .ldlist{min-width:0;}
+  .ldlist input[type=search]{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;
+    font-size:14px;background:#fff;color:var(--text);font-family:inherit;}
+  .ldfound{font-size:12px;color:var(--text-dim);margin:5px 0 0;}
+  .ldfound:empty{display:none;}
+  /* ⚠️ กรอบนี้เลื่อนในตัว (max-height) — **ตอนพิมพ์ลงกระดาษแถวที่อยู่นอกกรอบหายเงียบ ๆ**
+     กับดักเดียวกับ .wtcard .rows · ยังไม่ได้แก้ในใบนี้ (เจ้าของเลือกไม่ทำเรื่องพิมพ์ · Q5 = ก) */
+  .ldrows{margin-top:8px;max-height:300px;overflow-y:auto;border:1px solid var(--border);border-radius:9px;}
+  .ldrow{display:block;width:100%;
+    font:inherit;font-size:12.5px;text-align:left;color:var(--text);background:#fff;cursor:pointer;
+    border:0;border-bottom:1px dashed var(--border);border-left:3px solid transparent;padding:6px 10px 6px 9px;}
+  /* ⚠️ แถวนอกกรอบไม่ต้องจัดหน้า — ตอนข้อมูลเปลี่ยน 700 แถวถูกเขียนใหม่ทั้งหมด จัดหน้าทุกแถวกิน ~50ms
+     (วัด 11 ธ.ค. 2569 · ใช้แล้วเหลือราวหนึ่งในสาม) · เทส "700 ใบ" คุมไว้
+     🚨 34px คือความสูงของ "เนื้อใน" ของแถว ไม่ใช่ทั้งแถว (47 − padding 12 − เส้นล่าง 1) — ค่านี้ใช้แทนแถวที่ยังไม่เคยวาด
+        ใส่ผิดแล้วกรอบเลื่อนเพี้ยนไปเองตอนแถวข้างบนถูกวาดจริง (ใส่ 46 แล้ววัดได้ 900 → 708 · เทสโฟกัส/เลื่อนจับได้)
+        auto = แถวที่วาดแล้วจำความสูงจริงไว้ · แก้ padding/ตัวอักษรของแถวเมื่อไหร่ต้องวัดค่านี้ใหม่ */
+  .ldrow{content-visibility:auto;contain-intrinsic-size:auto 34px;}
+  .ldrow:last-child{border-bottom:none;}
+  .ldrow:hover{background:var(--gray-light);}
+  .ldrow:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;}
+  .ldrow[aria-pressed="true"]{background:var(--primary-light);border-left-color:var(--primary);}
+  .ldrow[aria-pressed="true"] .po{color:var(--primary-dark);}
+  .ldrow .po{font-weight:700;white-space:nowrap;}
+  /* บรรทัดบน: จำนวนวันห้ามถูกตัด ไม่พอที่ให้ตกลงบรรทัดของตัวเอง (flex-wrap) */
+  .ldrow .l1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 10px;}
+  .ldrow .dd{font-weight:700;color:var(--red);white-space:nowrap;margin-left:auto;}
+  /* บรรทัดล่าง: ซ้าย (P/N · หน่วย) ยอมถูกตัดด้วย … · ขวา (ค้างที่ · ค้างรวม) ห้ามถูกตัด */
+  .ldrow .l2{display:flex;gap:10px;min-width:0;color:var(--text-dim);margin-top:2px;}
+  .ldrow .wh{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ldrow .tot{flex:0 0 auto;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .ldempty{padding:18px;text-align:center;color:var(--text-dim);font-size:12.5px;}
+  .ldchart{min-width:0;}
+  .ldgone{font-size:12px;color:var(--text-dim);margin-bottom:4px;}
+  .ldgone:empty{display:none;}
+  .ldhd .l1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+  .ldhd .po{font-size:15px;font-weight:700;}
+  .ldhd .pn{font-size:13px;color:var(--text-dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ldhd .l2{display:flex;justify-content:space-between;gap:4px 18px;flex-wrap:wrap;font-size:13px;margin-top:3px;}
+  .ldhd .eq{font-variant-numeric:tabular-nums;}
+  .ldhd .eq .k{color:var(--text-dim);}
+  .ldhd .eq b{font-weight:600;}
+  .ldhd .eq .op{color:#9ca3af;margin:0 6px;}
+  .ldhd .mx i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 6px;vertical-align:baseline;}
+  .ldhd .mx .k{color:var(--text-dim);}
+  .ldhd .mx b{font-weight:600;}
+  #wtLdSvg{margin-top:6px;}
+  #wtLdSvg svg{display:block;}
+  .ldan{font-size:12px;color:var(--amber);margin-top:3px;}
+  @container (max-width:679px){
+    .ldgrid{grid-template-columns:minmax(0,1fr);}
+    /* จอแคบ: กราฟขึ้นก่อน รายการตามหลัง — คลิกแถวไหนกราฟยังอยู่ในจอ · ลำดับใน HTML ยังเป็นรายการก่อน
+       ให้คนที่ไล่ด้วยแป้นพิมพ์เลือกก่อนแล้วค่อยอ่าน */
+    .ldchart{order:-1;}
+    .ldrows{max-height:240px;}
+  }
   .wtcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;}
   .wtcard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;min-width:0;}
   .wtcard .ch{display:flex;align-items:center;gap:7px;margin-bottom:2px;}
@@ -408,9 +444,10 @@
   .wtexp .desc{margin:6px 0 0;}
   /* ⚠️ แท่งข้อมูลไม่รับเมาส์ เพื่อไม่ให้เบราว์เซอร์เอา <title> ของมันขึ้นมาแข่งกับป้ายของเรา
      <title> ยังอยู่ใน DOM เพราะเป็นชื่อสำหรับโปรแกรมอ่านหน้าจอ และเทสอ่านค่าจริงจากตรงนั้น */
-  #wtPo svg rect, #wtWip svg rect, #wtDaily svg rect{pointer-events:none;}
-  #wtPo svg rect.wthit, #wtWip svg rect.wthit, #wtDaily svg rect.wthit{pointer-events:all;fill:transparent;}
-  #wtPo svg rect.wthit:hover, #wtWip svg rect.wthit:hover, #wtDaily svg rect.wthit:hover{
+  #wtPo svg rect, #wtWip svg rect, #wtDaily svg rect, #wtLdSvg svg rect{pointer-events:none;}
+  #wtPo svg rect.wthit, #wtWip svg rect.wthit, #wtDaily svg rect.wthit, #wtLdSvg svg rect.wthit{pointer-events:all;fill:transparent;}
+  #wtPo svg rect.wthit:hover, #wtWip svg rect.wthit:hover, #wtDaily svg rect.wthit:hover,
+  #wtLdSvg svg rect.wthit:hover{
     fill:var(--primary);fill-opacity:.07;}
   /* ป้ายตัวเลขตัวใหญ่ตอนเอาเมาส์ชี้ — <title> ของ SVG รอเป็นวินาที ตัวเล็ก และปรับขนาดไม่ได้ */
   .wttip{position:fixed;z-index:60;pointer-events:none;background:var(--panel);color:var(--text);
@@ -866,29 +903,50 @@
         <!-- ⚠️ ห้ามเขียน "แบ่งตามกำหนดส่ง" — ช่อง "ล่าช้า" ใช้เกณฑ์ "ขั้นไหนขั้นหนึ่งเลยกำหนดของขั้นนั้น" (A5)
              ไม่ใช่กำหนดส่งตัวเดียว · คำนั้นแคบกว่าของที่นับจริง (ผู้ตรวจ #132 รอบ 4-5) -->
         <h3>ใบที่ยังไม่เสร็จ แบ่งตามสถานะเวลา</h3>
-        <!-- ⚠️ หัวกล่องต้องบอกทั้งสองเรื่องที่อยู่ข้างใน — วงกลมกับกล่องใบที่ล่าช้า
-             คนที่สงสัยว่า "จำนวนวันนับจากอะไร" ต้องเดาว่าคำตอบอยู่ในกล่องที่ชื่อว่าเกณฑ์ของวง
-             ถ้าหัวกล่องพูดถึงแต่วง (ผู้ตรวจ #133 รอบ 2 ทัก) -->
-        <details class="wtexp"><summary>เกณฑ์ของวงนี้ · ของกล่องใบที่ล่าช้า · ทำไมเทียบกับกราฟซ้ายมือไม่ได้</summary>
+        <details class="wtexp"><summary>เกณฑ์ของวงนี้ · ทำไมเทียบกับกราฟซ้ายมือไม่ได้</summary>
         <div class="desc"><b>ไม่ได้แบ่งตามขั้น</b> จึงไม่มีเลขตัวไหนให้เอาไปเทียบกับกราฟซ้ายมือ ·
           ใบละช่องเดียว บวกกันได้เท่าเลขกลางวง ·
           ⚠️ <b>ไม่ใช่ชุดใบเดียวกับแท่งทางซ้าย</b> — ที่นี่นับเฉพาะใบที่ยัง<b>ส่งของไม่ครบ</b>
           ส่วนแท่งทางซ้ายนับราย<b>ขั้น</b> จึงรวมใบที่ส่งครบแล้วแต่ยังคีย์ขั้นก่อนหน้าไม่ครบไว้ด้วย ·
           <b>สองฝั่งเอามาเทียบกันตรง ๆ ไม่ได้ แต่ละฝั่งตอบคนละคำถาม</b> ·
-          ใช้เกณฑ์ล่าช้าเดียวกับที่ทั้งระบบใช้อยู่ (A4 · A5)<br>
-          <b>กล่อง “ใบที่ล่าช้านานที่สุด”</b> ใช้เกณฑ์เดียวกับป้าย “ล่าช้า” ที่ใช้อยู่ทั้งระบบ (A5) ·
-          <b>จำนวนวันนับจากกำหนดแรกที่เลยมาแล้ว ไม่ใช่กำหนดส่ง</b> จึงเทียบข้ามแถวได้ และใช้เรียงลำดับกล่องนี้ ·
-          “ค้างที่” คือขั้นแรกในสายที่ยอดยังไม่ถึงยอดสั่ง <b>จึงเป็นคนละขั้นกับที่เขียนว่าเลยกำหนดได้</b></div>
+          ใช้เกณฑ์ล่าช้าเดียวกับที่ทั้งระบบใช้อยู่ (A4 · A5)</div>
         </details>
         <div class="wtdonut">
           <div id="wtDue"></div>
           <div id="wtDueList"></div>
         </div>
-        <div class="wtlate">
-          <div class="wtlh">ใบที่ล่าช้านานที่สุด</div>
-          <div id="wtLate"></div>
-        </div>
       </section>
+    </div>
+
+    <!-- 🔒 ส่วนที่สามของพาเนลนี้ (เจ้าของเคาะผัง 11 ธ.ค. 2569) — อยู่ในพาเนลเดียวกับกราฟคู่บน
+         เพราะช่อง "ล่าช้า" ของวงกลมต้องอ่านคู่กับหัวของส่วนนี้ได้ในกรอบเดียว
+         🚨 หัว · ช่องค้นหา · กล่องพับ อยู่ใน HTML คงที่ ห้ามให้สคริปต์วาดใหม่ — รอบซิงค์วาดหน้านี้ใหม่บ่อย
+            กล่องที่คนเพิ่งกางจะหุบ และคำค้นที่พิมพ์ไว้จะหาย (G2) · สคริปต์วาดเฉพาะแถว หัวกราฟ และกราฟ -->
+    <div class="ldsec">
+      <div class="ldhead"><h3>ใบที่เลยกำหนดส่ง</h3><span class="cnt" id="wtLdCount"></span></div>
+      <details class="wtexp"><summary>เกณฑ์ของรายการ · กราฟของใบที่เลือก</summary>
+      <div class="desc">รายการนี้มีเฉพาะใบที่<b>เลยกำหนดส่งแล้วแต่ยังส่งไม่ครบ</b> ·
+        ใบที่เลยกำหนดของขั้นอื่นแต่ยังไม่ถึงกำหนดส่ง <b>ไม่อยู่ในรายการนี้</b> แต่ยังนับอยู่ในช่อง “ล่าช้า” ของวงกลม
+        เลขสองที่จึงไม่เท่ากันได้ และรายการนี้ไม่มีทางมากกว่าช่องนั้น ·
+        จำนวนวันนับจากกำหนดส่ง และใช้เรียงรายการนี้ ·
+        “ค้างที่” คือขั้นแรกในสายที่ยอดยังไม่ถึงยอดสั่ง<br>
+        <b>กราฟของใบที่เลือก</b> คือของที่ค้างอยู่หน้าแต่ละขั้น ณ ตอนนี้ · หน่วยเป็นชิ้น ·
+        คิดแบบเดียวกับกราฟยอดค้างรายวัน (ขั้นก่อนหน้า ลบ ขั้นนี้) · เฉพาะขั้นในสาย ·
+        แท่งทุกแท่งบวกกันได้เท่ากับค้างรวม ·
+        ยอดบนสุดของแกนคือยอดสั่งของใบนั้น ความสูงแท่งจึงเทียบข้ามใบได้</div>
+      </details>
+      <div class="ldgrid" id="wtLdGrid">
+        <div class="ldlist">
+          <input type="search" id="wtLdSearch" placeholder="ค้นหา PO หรือ P/N" aria-label="ค้นหาใบที่เลยกำหนดส่งด้วยเลข PO หรือ P/N" autocomplete="off">
+          <div class="ldfound" id="wtLdFound"></div>
+          <div class="ldrows" id="wtLdRows"></div>
+        </div>
+        <div class="ldchart">
+          <div class="ldgone" id="wtLdGone"></div>
+          <div class="ldhd" id="wtLdHd"></div>
+          <div id="wtLdSvg"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1132,7 +1190,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-04.1"></script>
-<script src="app.js?v=2026-12-04.1"></script>
+<script src="core/dates.js?v=2026-12-11.1"></script>
+<script src="app.js?v=2026-12-11.1"></script>
 </body>
 </html>
