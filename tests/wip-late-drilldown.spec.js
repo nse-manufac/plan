@@ -298,27 +298,34 @@ test('A1 — รายการที่ยกเลิกแล้วไม่�
 
 test('ผลรวมรายใบของทุกใบ เท่าค่าวันนี้ของกราฟยอดค้างรายวัน ทุกขั้น', async ({ page }) => {
   /* 🔒 สูตรเดียวของ "ค้างหน้าขั้น" ทั้งแอป (wipFlowAdd) — ถ้ามีใครเขียนชุดที่สองให้กราฟรายใบ
-     ข้อนี้จะแดงทันทีที่สองชุดต่างกัน · ⚠️ ฉากนี้ไม่มียอดลงวันหน้า (ซึ่งตั้งใจให้ต่างกัน · ข้อถัดไป) */
-  const normal = order('SM-1', 1000, 5), done = order('SM-2', 500, 40), late = order('SM-3', 800, 40);
-  const anom = order('SM-4', 1000, 40);
-  const fresh = order('SM-5', 600, 1, { importedAt: new Date().toISOString() });
-  await open(page, [normal, done, late, anom, fresh], [
-    rec(normal, 'winding', 300), rec(done, 'winding', 500), rec(done, 'assembly', 500), rec(done, 'support', 500),
-    rec(done, 'inspection', 500), rec(done, 'shipping', 500), rec(late, 'winding', 200),
-    rec(anom, 'winding', 100), rec(anom, 'shipping', 500)
+     ข้อนี้จะแดงทันทีที่สองชุดต่างกัน · ⚠️ ฉากนี้ไม่มียอดลงวันหน้า (ซึ่งตั้งใจให้ต่างกัน · ข้อถัดไป)
+     🚨 ต้องอ่าน **แท่งจริงบนจอ** ของทุกแถวมาบวกกัน ห้ามประกอบยอดเองจาก wipFlowAdd() ในเทส
+        ฉบับแรกประกอบเอง จึงเขียวต่อไปแม้กราฟรายใบสลับค่าระหว่างขั้น (codex ตรวจ PR #150 ข้อ 7)
+     ⚠️ ทุกใบที่ยังไม่ส่งครบต้องเลยกำหนดส่ง (อายุ 40) ไม่งั้นมีใบที่กราฟรายวันนับแต่รายการไม่มี
+     ⚠️ SM-5 ค้างคนละเลขทุกขั้นโดยเจตนา — ขั้นที่ค่าเท่ากัน สลับกันแล้วผลไม่เปลี่ยน */
+  const a = order('SM-1', 1000, 40), done = order('SM-2', 500, 40), b = order('SM-3', 800, 40);
+  const anom = order('SM-4', 1000, 40), spread = order('SM-5', 900, 40);
+  await open(page, [a, done, b, anom, spread], [
+    rec(a, 'winding', 300), rec(done, 'winding', 500), rec(done, 'assembly', 500), rec(done, 'support', 500),
+    rec(done, 'inspection', 500), rec(done, 'shipping', 500), rec(b, 'winding', 200),
+    rec(anom, 'winding', 100), rec(anom, 'shipping', 500),
+    rec(spread, 'winding', 600), rec(spread, 'assembly', 400), rec(spread, 'support', 250), rec(spread, 'inspection', 100)
   ]);
-  const m = await page.evaluate(() => {
-    const cum = buildCumMap(state.records);
-    const acc = MAIN_PROCESSES.map(() => 0);
-    activeOrders().forEach(o => {
-      const c = cum[o.id] || emptyCum();
-      wipFlowAdd(Number(o.orderQty) || 0, MAIN_PROCESSES.map(p => Number(c[p]) || 0), acc);
-    });
+  const pos = await rowPos(page);
+  expect(pos.sort(), 'ทุกใบที่ยังไม่ส่งครบต้องอยู่ในรายการ ไม่งั้นผลรวมเทียบกันไม่ได้').toEqual(['SM-1', 'SM-3', 'SM-4', 'SM-5']);
+  const procs = await page.evaluate(() => MAIN_PROCESSES.slice());
+  const sum = Object.fromEntries(procs.map(p => [p, 0]));
+  for (const po of pos) {
+    await clickRow(page, po);
+    await expect(page.locator('#wtLdHd .po')).toHaveText(po);
+    for (const [p, v] of Object.entries(await bars(page))) sum[p] += v;
+  }
+  const series = await page.evaluate(() => {
     const t = todayISO(), s = wipDailySeries(t, t, '');
-    return { mine: acc, series: MAIN_PROCESSES.map(p => s.data[p][0]) };
+    return Object.fromEntries(MAIN_PROCESSES.map(p => [p, s.data[p][0]]));
   });
-  expect(m.mine).toEqual(m.series);
-  expect(m.series.reduce((a, v) => a + v, 0), 'ต้องมีเลขจริง ไม่ใช่ศูนย์ทั้งคู่').toBeGreaterThan(0);
+  expect(sum).toEqual(series);
+  expect(Object.values(series).reduce((x, v) => x + v, 0), 'ต้องมีเลขจริง ไม่ใช่ศูนย์ทั้งคู่').toBeGreaterThan(0);
 });
 
 test('ใบย้อนแย้ง — ผลรวมไม่เกินยอดสั่ง ไม่ติดลบ มีป้ายและบรรทัดส้มบนจอ · ใบปกติไม่มีทั้งสองอย่าง', async ({ page }) => {
@@ -340,6 +347,21 @@ test('ใบย้อนแย้ง — ผลรวมไม่เกินย
   await clickRow(page, 'AN-2');
   await expect(page.locator('#wtLdHd .badge')).toHaveCount(0);
   await expect(page.locator('#wtLdHd .ldan')).toHaveCount(0);
+});
+
+test('ใบย้อนแย้งที่ขั้นที่ครอบยอดอยู่ต้นน้ำไกล — บรรทัดส้มต้องไม่โทษ "ขั้นก่อนหน้า"', async ({ page }) => {
+  /* Winding 0 · Assembly/Support/Inspection 100 · ส่ง 20 → ไหลมาถึงขั้นส่ง 0 ทั้งที่ Inspection คีย์ครบ
+     ข้อความเดิม "มากกว่าที่ขั้นก่อนหน้าทำได้" จึงโทษผิดขั้น (codex ตรวจ PR #150 ข้อ 4)
+     ⚠️ ส่ง 20 ต่ำกว่า Inspection 100 โดยเจตนา — ฉากที่ส่งเกิน Inspection ข้อความเดิมก็ถูกพอดี */
+  const o = order('AN-9', 100, 45);
+  await open(page, [o], [rec(o, 'assembly', 100), rec(o, 'support', 100), rec(o, 'inspection', 100), rec(o, 'shipping', 20)]);
+  await expect(page.locator('#wtLdHd .badge')).toHaveText('ข้อมูลย้อนแย้ง');
+  const an = page.locator('#wtLdHd .ldan');
+  await expect(an).toBeVisible();
+  await expect(an).not.toContainText('ขั้นก่อนหน้า');
+  await expect(an).toContainText('ยอดส่งที่คีย์ไว้ 20');
+  await expect(an).toContainText('ไหลมาถึงขั้นส่งตามสาย (0)');
+  expect((await page.locator('#wtLdHd .eq').textContent()).replace(/\s+/g, ' ')).toMatch(/ส่งแล้ว 0\s*=\s*ค้างรวม 100/);
 });
 
 test('ยอดที่คีย์ลงวันหน้านับรวม — ตรงกับ "ค้างที่" บนแถวและกราฟ PO', async ({ page }) => {
@@ -470,8 +492,18 @@ test('โฟกัสบนแถวไม่ตกไป BODY หลังว�
   const m0 = await page.evaluate(() => [window.scrollY, document.getElementById('wtLdRows').scrollTop]);
   expect(m0[1]).toBeGreaterThan(0);
 
-  await page.evaluate(() => renderWipTrend());
+  /* 🚨 ข้อมูลต้องเปลี่ยนจนรายการถูกเขียนทับจริง — วาดใหม่ด้วยข้อมูลเดิม แถวไม่ถูกแตะเลย
+     (wtLdRowsDraw ข้ามเมื่อ HTML เท่าเดิม) ข้อนี้จึงเขียวแม้ถอดโค้ดคืนโฟกัสทิ้ง (codex ตรวจ PR #150 ข้อ 7)
+     ใบใหม่อายุ 29 = เลยกำหนดส่งน้อยสุด ไปอยู่ท้ายรายการ แถวที่โฟกัสอยู่จึงไม่ขยับตำแหน่ง
+     ⚠️ ติดเครื่องหมายไว้บนแถวเดิม แล้ววัดว่าแถวที่ได้โฟกัสคืนเป็นตัวใหม่ = พิสูจน์ว่าถูกสร้างใหม่จริง */
+  await page.evaluate(([o]) => {
+    document.activeElement.__old = 1;
+    state.orders.push(o);
+    renderWipTrend();
+  }, [order('G2-ZZZ', 100, 29)]);
   await page.waitForTimeout(100);
+  await expect(page.locator('#wtLdRows .ldrow')).toHaveCount(61);
+  expect(await page.evaluate(() => document.activeElement.__old), 'แถวต้องถูกสร้างใหม่ ไม่งั้นข้อนี้ไม่ได้ตรวจการคืนโฟกัส').toBeUndefined();
   const m1 = await page.evaluate(() => ({ tag: document.activeElement.className,
     key: document.activeElement.dataset ? document.activeElement.dataset.ldKey : null,
     y: window.scrollY, top: document.getElementById('wtLdRows').scrollTop }));
