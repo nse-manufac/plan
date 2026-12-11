@@ -402,3 +402,66 @@ test('DeliveryLog — เลขที่ใบที่เป็นตัวเ�
   expect(row.no, 'ศูนย์นำหน้าของเลขที่ใบหายไป').toBe('0261010');
   expect(String(row.week), 'ศูนย์นำหน้าของเลขสัปดาห์หายไป').toBe('04');
 });
+
+/* ── ช่อง note ของ Records — ข้อความที่คนพิมพ์เองต้องกลับมาตรงตัว (11 ธ.ค. 2569) ──────────
+ *
+ * ช่องเหตุผลของหน้าคีย์ยอดเปลี่ยนเป็นพิมพ์เองได้ทุกตัวอักษร · ลองกับชีตจริงแล้วพบว่า
+ * ตั้งรูปแบบ '@' อย่างเดียวไม่พอ (=1+1 กลายเป็นสูตร · ' ตัวแรกหาย) ต้องเติม ' นำหน้าตอนเขียน
+ * เหตุผลเต็มอยู่ที่ QUOTE_COLS ใน .gs · ชีตปลอมจำลองสองพฤติกรรมนั้นไว้ใน fake-gs.js
+ * ⚠️ ชีตปลอมคิดสูตรไม่เป็น — ข้อ = จึงพิสูจน์ได้แค่ว่า "ไม่ได้ข้อความเดิมกลับมา"
+ *    ส่วนว่าชีตจริงทำแบบนั้นจริงไหม มาจากการลองบนสเปรดชีตชั่วคราว ไม่ใช่จากเทสนี้
+ * ข้อความทั้งหมดเป็นข้อมูลสมมติ */
+const NOTE_CASES = ['=1+1', '=A1', '=SUM(1,2)', '+66', '-ขาด 5 ชิ้น', '@ไลน์2', "'ขึ้นต้นอัญประกาศ",
+  '0123', '1234', '1,234', '12%', '12/11', '2026-12-11', 'TRUE', 'ข้อความไทยปกติ'];
+const REC = (id, note) => ({ id, date: '2026-12-11', orderId: 'PO-T001', process: 'winding', qty: 0,
+  note, deviceName: 'เครื่องทดสอบ', createdAt: '2026-12-11T01:00:00.000Z', voided: false });
+
+test('Records — note ถูกเขียนลงชีตพร้อม \' นำหน้า · ค่าว่างไม่เติม · คอลัมน์อื่นไม่เติม', async () => {
+  const { api, book } = loadGs();
+  const rows = NOTE_CASES.map((n, i) => REC('N' + i, n)).concat([REC('E1', '')]);
+  expect(api.doPushRows('Records', rows, 'เครื่องทดสอบ').ok).toBe(true);
+  const sheet = book.getSheetByName('Records');
+  const head = sheet.rows[0];
+  const at = name => head.indexOf(name);
+  const rawOf = id => sheet.raw[sheet.rows.findIndex(r => r && r[at('id')] === id)];
+
+  NOTE_CASES.forEach((n, i) => {
+    expect(rawOf('N' + i)[at('note')], `note ${JSON.stringify(n)} ต้องถูกเขียนพร้อม ' นำหน้า`).toBe("'" + n);
+  });
+  expect(rawOf('E1')[at('note')], 'ค่าว่างต้องเขียนเป็นค่าว่าง ไม่ใช่ \' เปล่า').toBe('');
+  for (const col of ['id', 'date', 'orderId', 'process', 'deviceName', 'createdAt', 'updatedAt', 'voided']) {
+    const v = rawOf('N0')[at(col)];
+    expect(typeof v === 'string' && v[0] === "'", `คอลัมน์ ${col} ต้องไม่ถูกเติม '`).toBe(false);
+  }
+
+  // แถวเดิมที่ถูกเขียนทับ (ทางที่ไม่ใช่ append) ก็ต้องได้ ' เหมือนกัน
+  api.doPushRows('Records', [REC('N0', '=2+2')], 'เครื่องทดสอบ');
+  expect(rawOf('N0')[at('note')], 'แถวที่ถูกเขียนทับต้องได้ \' นำหน้าด้วย').toBe("'=2+2");
+});
+
+test('Records — push แล้ว pull ต้องได้ note เป็นข้อความเดิมตรงตัวทุกค่า (ตัวเลข · ขึ้นต้น \' · ขึ้นต้น =)', async () => {
+  const { api } = loadGs();
+  api.doPushRows('Records', NOTE_CASES.map((n, i) => REC('N' + i, n)).concat([REC('E1', '')]), 'เครื่องทดสอบ');
+  const got = api.doPullRows('Records', '').rows;
+  NOTE_CASES.forEach((n, i) => {
+    const r = got.find(x => x.id === 'N' + i);
+    expect(typeof r.note, `note ${JSON.stringify(n)} ต้องกลับมาเป็นข้อความ`).toBe('string');
+    expect(r.note, `note ${JSON.stringify(n)} เพี้ยนระหว่างซิงค์`).toBe(n);
+  });
+  expect(got.find(x => x.id === 'E1').note, 'ค่าว่างต้องกลับมาเป็นค่าว่าง').toBe('');
+});
+
+test('ตารางอื่นไม่ถูกเติม \' — รวมช่องข้อความที่คนพิมพ์เองของตารางอื่น (overrideNote · remark)', async () => {
+  const { api, book } = loadGs();
+  api.doPushRows('DeltaWip', [{ id: 'W1', orderId: 'PO-T001', week: '50', wip: 10, fileName: 'ไฟล์สมมติ.xlsx',
+    wipOverride: 8, overrideNote: 'เหตุผลสมมติ', overrideBy: 'ผู้แก้สมมติ', voided: false }], 'เครื่องทดสอบ');
+  api.doPushRows('DeliveryNotes', [{ id: 'D1', date: '2026-12-11', unit: 'TUE-U', orderId: 'PO-T001',
+    pn: 'PN-T001', remark: 'หมายเหตุสมมติ', voided: false }], 'เครื่องทดสอบ');
+  for (const [table, id] of [['DeltaWip', 'W1'], ['DeliveryNotes', 'D1']]) {
+    const sheet = book.getSheetByName(table);
+    const raw = sheet.raw[sheet.rows.findIndex(r => r && r[sheet.rows[0].indexOf('id')] === id)];
+    raw.forEach((v, c) => {
+      expect(typeof v === 'string' && v[0] === "'", `${table}.${sheet.rows[0][c]} ต้องไม่ถูกเติม '`).toBe(false);
+    });
+  }
+});

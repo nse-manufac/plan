@@ -14,9 +14,14 @@ const GS_SRC = fs.readFileSync(
  *
  * ⚠️ setValues แปลงข้อความที่หน้าตาเหมือนตัวเลขให้เป็นตัวเลข เหมือนที่ชีตจริงทำ
  *    ถ้าจำลองไม่เหมือน เทสจะเขียวทั้งที่ของจริงเพี้ยน — รหัสวัตถุดิบกับเวลา ISO
- *    เคยโดนแปลงมาแล้ว จึงต้องมี setNumberFormat('@') คุมอยู่ */
+ *    เคยโดนแปลงมาแล้ว จึงต้องมี setNumberFormat('@') คุมอยู่
+ * ⚠️ ข้อความที่ขึ้นต้นด้วย ' ชีตจริงเก็บเป็นข้อความโดยตัด ' ตัวแรกทิ้ง (ทุกรูปแบบเซลล์)
+ *    และข้อความที่ขึ้นต้นด้วย = กลายเป็นสูตร getValues คืนผลของสูตร ไม่ใช่ข้อความเดิม
+ *    (ลองกับชีตจริง 11 ธ.ค. 2569 · ดู QUOTE_COLS ใน .gs) — ชีตปลอมคิดสูตรไม่เป็น
+ *    จึงเก็บเป็นอ็อบเจ็กต์ { formula } แทน ให้เทสเห็นว่าค่าที่อ่านกลับไม่ใช่ข้อความเดิม
+ * raw เก็บค่าดิบที่สคริปต์ส่งเข้า setValues ไว้ให้เทสตรวจฝั่งเขียน */
 class FakeSheet {
-  constructor(name) { this.name = name; this.rows = []; this.fmt = {}; this.onRead = null; }
+  constructor(name) { this.name = name; this.rows = []; this.raw = []; this.fmt = {}; this.onRead = null; }
   _at(r, c) { return (this.rows[r - 1] || [])[c - 1]; }
   getLastRow() {
     for (let i = this.rows.length; i >= 1; i--) {
@@ -48,10 +53,14 @@ class FakeSheet {
         vals.forEach((row, i) => {
           const ri = r + i - 1;
           if (!s.rows[ri]) s.rows[ri] = [];
+          if (!s.raw[ri]) s.raw[ri] = [];
           row.forEach((v, j) => {
+            s.raw[ri][c + j - 1] = v;
             const isText = s.fmt[(c + j) + ''] === '@';
             s.rows[ri][c + j - 1] =
-              (!isText && typeof v === 'string' && v !== '' && isFinite(Number(v))) ? Number(v) : v;
+              (typeof v === 'string' && v[0] === "'") ? v.slice(1)
+              : (typeof v === 'string' && v.length > 1 && v[0] === '=') ? { formula: v }
+              : (!isText && typeof v === 'string' && v !== '' && isFinite(Number(v))) ? Number(v) : v;
           });
         });
         return this;

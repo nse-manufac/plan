@@ -122,6 +122,25 @@ var TIMESTAMP_COLS = {
 // ⚠️ ต้องกันที่นี่ตั้งแต่ใบวางท่อ เพราะแก้ทีหลัง = redeploy ทุกเครื่องอีกรอบ
 var TEXT_COLS = { DeliveryLog: ['no', 'week'] };
 
+/* คอลัมน์ที่ต้องเติม ' (อัญประกาศเดี่ยว) นำหน้าทุกค่าที่เป็นข้อความไม่ว่าง ตอนเขียนลงชีต (toRow)
+ * เพิ่มเมื่อ 11 ธ.ค. 2569 — ช่องเหตุผลของหน้าคีย์ยอดเปลี่ยนเป็นพิมพ์เองได้ทุกตัวอักษร
+ * ชีตเห็น ' นำหน้าเป็นตัวบอกว่า "นี่คือข้อความ" แล้วไม่เก็บ ' ไว้ในค่า → getValues() คืนข้อความเดิมตรงตัว
+ * ฝั่งอ่าน (doPullRows · readObjects) จึงไม่ต้องตัดอะไรออก
+ *
+ * 🚨 ตั้งรูปแบบ '@' แบบ TEXT_COLS อย่างเดียว "ไม่พอ" — ลองกับชีตจริงแล้ว (สเปรดชีตชั่วคราว ·
+ *    setValues แล้ว getValues/getFormulas · 15 ค่า) เขียนค่าตรง ๆ ลงคอลัมน์ '@' เพี้ยน 4 ค่า:
+ *      '=1+1' ได้ 2 (กลายเป็นสูตร) · '=A1' ได้ค่าของช่อง A1 · '=SUM(1,2)' ได้ 3
+ *      "'ขึ้นต้นอัญประกาศ" ได้ 'ขึ้นต้นอัญประกาศ' (อัญประกาศตัวแรกหาย)
+ *    เติม ' นำหน้าแล้ว ตรงทุกค่าทั้งในคอลัมน์ '@' และคอลัมน์ปกติ (อ่านกลับเป็น string ไม่มี ' เกิน)
+ *    ค่าที่ลองครบชุด: =1+1 · =A1 · =SUM(1,2) · +66 · -ขาด 5 ชิ้น · @ไลน์2 · 'ขึ้นต้นอัญประกาศ ·
+ *    0123 · 1234 · 1,234 · 12% · 12/11 · 2026-12-11 · TRUE · ข้อความไทยปกติ
+ *    สูตรที่หลุดเข้าไปอันตรายสองชั้น: ข้อความที่คนพิมพ์หายเงียบ ๆ และผลของสูตรไหลลงทุกเครื่องตอนซิงค์
+ * ⚠️ ค่าว่างเขียนเป็น '' ตามเดิม ห้ามเติม ' ให้ — ไม่ได้ลองกับชีตจริงว่า ' เปล่า ๆ อ่านกลับเป็นอะไร
+ * ⚠️ เติมเฉพาะค่าชนิด string · ตัวเลข/boolean ที่ส่งมาเขียนตามเดิม (แอปส่ง note เป็นข้อความเสมอ)
+ * ⚠️ ไม่ได้ใส่ note ใน TEXT_COLS ด้วย เพราะ ' อย่างเดียวพอแล้วตามผลทดลอง และไม่ต้องเสีย setNumberFormat ทุก push
+ * ⚠️ ค่าเก่าที่อยู่ในชีตแล้วไม่ถูกแตะ — มีผลเฉพาะแถวที่ถูก push หลัง deploy */
+var QUOTE_COLS = { Records: ['note'] };
+
 // ═══════════ จุดเข้า ═══════════
 function doGet(e)  { return handle(e, {}); }
 function doPost(e) {
@@ -206,12 +225,15 @@ function readObjects(sheet) {
  *    พอ planSupport ถูกแทรกกลางรายการ ค่าทุกช่องตั้งแต่จุดนั้นก็เลื่อนไปหนึ่งคอลัมน์ **เงียบ ๆ**
  *    ข้อมูล 441 จาก 918 ใบเพี้ยนอยู่หลายเดือน (14 พ.ย. 2569) · แมปด้วยชื่อแล้วถูกกับชีตทุกแบบ
  * ⚠️ ฟิลด์ที่แถวไม่ได้ส่งมาเขียนเป็นค่าว่างเหมือนเดิม (นั่นคือเหตุผลที่ KEEP_IF_ABSENT มีอยู่)
- *    เปลี่ยนเฉพาะ "ลงคอลัมน์ไหน" ไม่ได้เปลี่ยน "เขียนค่าอะไร" */
-function toRow(obj, head, cols, base) {
+ *    เปลี่ยนเฉพาะ "ลงคอลัมน์ไหน" ไม่ได้เปลี่ยน "เขียนค่าอะไร"
+ * quote = รายชื่อคอลัมน์ที่ต้องเติม ' นำหน้าข้อความไม่ว่าง (QUOTE_COLS ของตารางนั้น · ดูเหตุผลที่นั่น) */
+function toRow(obj, head, cols, base, quote) {
   return head.map(function (name, i) {
     if (!name || cols.indexOf(name) < 0) return base ? base[i] : '';   // ไม่ใช่คอลัมน์ของเรา
     var v = obj[name];
-    return (v === undefined || v === null) ? '' : v;
+    if (v === undefined || v === null) return '';
+    if (quote && quote.indexOf(name) >= 0 && typeof v === 'string' && v !== '') return "'" + v;
+    return v;
   });
 }
 
@@ -353,6 +375,7 @@ function doPushRows(table, rows, device) {
     var appends = [];
     // คอลัมน์ที่ต้องคงค่าเดิมเมื่อแถวที่ส่งมา "ไม่มีช่องนั้นเลย" — อ่านของเดิมครั้งเดียวทั้งตาราง ไม่อ่านทีละแถว
     var keep = KEEP_IF_ABSENT[table] || [];
+    var quote = QUOTE_COLS[table] || [];   // ข้อความที่คนพิมพ์เอง — เติม ' กันชีตแปลงเป็นสูตร/ตัวเลข
     /* 🚨 คอลัมน์ในหัวตารางที่ไม่ใช่ของเรา (คนเติมมือ / ช่องไม่มีชื่อ) ต้องคงค่าเดิมไว้
        ปกติไม่มีเลย จึงไม่ต้องอ่านทั้งตาราง — อ่านเฉพาะตอนมีจริงเท่านั้น */
     var alien = head.some(function (h, i) { return i < head.length && (!h || cols.indexOf(h) < 0); });
@@ -375,8 +398,8 @@ function doPushRows(table, rows, device) {
       }
       var at = index[String(r.id)];
       var base = (at && existing.length) ? existing[at - 2] : null;
-      if (at) sheet.getRange(at, 1, 1, head.length).setValues([toRow(r, head, cols, base)]);
-      else appends.push(toRow(r, head, cols, null));
+      if (at) sheet.getRange(at, 1, 1, head.length).setValues([toRow(r, head, cols, base, quote)]);
+      else appends.push(toRow(r, head, cols, null, quote));
     }
     if (appends.length) {
       sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, head.length).setValues(appends);
