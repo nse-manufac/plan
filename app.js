@@ -140,6 +140,9 @@ const ENTRY_NOTES = ['เครื่องเสีย', 'ขาดวัตถ
  *     อย่ายกเรื่องตัวอักษรซ้ำมาเป็นเหตุผลเปลี่ยนคำนี้อีก — ถ้าจะเปลี่ยน ต้องมีเหตุผลอื่น
  *     และเป็นการตัดสินใจเรื่องถ้อยคำของเจ้าของ · แก้ได้ที่บรรทัดนี้จุดเดียว */
 const NOTE_CLEARED = 'เคลียร์แล้ว';
+/** ความยาวสูงสุดของเหตุผล — 11 ธ.ค. 2569 เจ้าของให้พิมพ์เหตุผลเองได้ (กลับคำ 30 ต.ค. ข้างบน)
+ *  ชุดนี้ทยอยเข้าเป็นใบ · ใบนี้ทำแค่ตัวบันทึก หน้าจอยังเป็นช่องเลือกจนกว่าใบถัดไปจะเข้า */
+const NOTE_MAX = 100;
 
 /* ---------- รายการขั้นการผลิต — มีที่เดียวคือ DEFAULT_PROCESSES (INVARIANTS A3) ----------
  * เจ้าของสั่ง 12 ก.ย. 2026 ให้เพิ่มขั้นได้จากในโปรแกรม
@@ -679,6 +682,8 @@ let pendingMerge = null;
 let currentProcess = MAIN_PROCESSES[0];   // ขั้นแรกของสายการผลิต ไม่ใช่ขั้นนับแยกที่อาจถูกแทรกไว้หน้าสุด
 let lastRenderedOrderIds = [];
 let pendingFocusOrderId = null;
+/** ข้อความเตือนใต้ช่องเหตุผล `{key, why}` — มีได้ทีละแถว · อยู่ในหน่วยความจำ ไม่ลง `state` (E1–E4) */
+let noteMsg = null;
 
 /* ---------- Google Sheets sync (multi-device, offline-first) ---------- */
 // Same architecture as the Bin Card system's Google Sheets sync: local writes always land in
@@ -2448,9 +2453,16 @@ function renderEntryTable(){
   const weekFilter = document.getElementById('entryWeekFilter').value;
   const subFilter = document.getElementById('entrySubFilter').value;
   const hideDone = document.getElementById('entryHideDone').checked;
+  // ข้อความเตือนใต้ช่องเหตุผลหายเมื่อเปลี่ยนวันหรือขั้น — ตัดสินที่นี่ที่เดียว ไม่ต้องไปแตะตัวจับของปุ่มขั้นกับช่องวันที่
+  if(noteMsg && !noteMsg.key.endsWith('|'+currentProcess+'|'+date)) noteMsg = null;
 
   const allCum = buildCumMap(state.records);
   const recIndex = buildRecordIndex(state.records);
+  // "ถูกยกเลิกไว้" หมดความจริงเมื่อ record กลับมาใช้ได้ (คีย์ยอดทับ · กู้คืนที่หน้าแก้ไขรายการ · ซิงค์มา)
+  // ⚠️ ตัดสินก่อนกรองแถว — ทำในลูปแล้วแถวที่ถูกซ่อน (เช่น "ซ่อนที่เสร็จ") หลุด ข้อความเก่าเด้งกลับเมื่อถูกยกเลิกซ้ำ (ผลตรวจ codex)
+  // เก็บไว้เฉพาะเมื่อยังมี record ที่ยกเลิกของกุญแจนั้นอยู่จริง — ไม่มี record เลย (ลบข้อมูลแล้วนำเข้าใหม่) ก็ต้องล้าง
+  if(noteMsg && noteMsg.why === 'voided' && !state.records.some(r=> r.voided
+    && r.orderId+'|'+r.process+'|'+r.date === noteMsg.key)) noteMsg = null;
   const noteIndex = buildNoteIndex(state.records);
   const carryIndex = buildCarryIndex(state.records, date);
   const prevProc = PREV_PROCESS[currentProcess];
@@ -2527,6 +2539,7 @@ function renderEntryTable(){
     const todayKey = o.id+'|'+currentProcess+'|'+date;
     const todayVal = recIndex[todayKey];
     const todayNote = noteIndex[todayKey] || '';
+    const msg = noteMsg && noteMsg.key === todayKey ? noteMsg : null;
     /* ⚠️ "หมายเหตุที่วันนี้ใส่เอง" — **ช่องว่างล้วนนับเป็นไม่ได้ใส่** ทุกที่ในเซลล์นี้
      *    ต้องเป็นกติกาเดียวกับ `buildCarryIndex()` ไม่งั้นสองฝั่งเล่าคนละเรื่อง
      *    (ผู้ตรวจ #117 เจอว่าแก้ฝั่งดัชนีอย่างเดียวไม่พอ — ตัวเลือก "(ค่าเดิม)" ยังชิงถูกเลือก
@@ -2582,15 +2595,48 @@ function renderEntryTable(){
           + ENTRY_NOTES.map(x=>`<option value="${escapeHtml(x)}"${x===ownNote?' selected':''}>${escapeHtml(x)}</option>`).join('')
           + (ownNote && !ENTRY_NOTES.includes(ownNote)
               ? `<option value="${escapeHtml(ownNote)}" selected>${escapeHtml(ownNote)} (ค่าเดิม)</option>` : '')
-          + `</select>`}</td>
+          + `</select>`
+          // ข้อความปฏิเสธขึ้นใต้ช่องของแถวนั้น ไม่ใช่ toast ล่างจอ (เจ้าของเคาะ 11 ธ.ค. 2569 — ไกลช่อง หายเองใน 2–3 วิ)
+          + (msg ? `<div class="note-msg" role="status">${escapeHtml(noteMsgText(msg))}</div>` : '')}</td>
     </tr>`;
   });
 
-  document.getElementById('entryTable').innerHTML =
+  /* ⚠️ คืนโฟกัสให้ช่องเหตุผลข้ามการวาดใหม่ (G2) — ทุกทางที่วาดตารางนี้ รวมรอบซิงค์ที่เขียนทับทั้งตาราง
+   *    ทุกครั้งที่เครื่องอื่นคีย์ยอด (`doSync` → `renderAll`) · Chrome ยิง change ทุกครั้งที่กดลูกศรบนช่องเลือก
+   *    โฟกัสหลุดครั้งเดียวแล้วลูกศรครั้งถัดไปไม่ถึงช่องนี้อีก (ผู้ตรวจ #115) · `preventScroll` กันจอเด้ง (บทเรียนหน้า FG)
+   * 🚨 **ครอบเฉพาะช่องเหตุผล ห้ามคืนให้ช่องยอด** — ตัวเลขที่พิมพ์ค้างหายไปกับการวาดแล้ว ถ้าโฟกัสกลับมาที่
+   *    ช่องเปล่า คนพิมพ์ "3" ต่อจาก "12" ที่หายไป จะบันทึก 3 แทน 123 โดยไม่มีอะไรฟ้อง (ตอนนี้โฟกัสหลุด คนจึงรู้ตัว)
+   * 🚨 **คืนเฉพาะเมื่อขั้นและวันของตารางยังเป็นชุดเดิม** (`dataset.view`) — จับคู่แค่ใบแล้ว ขั้นที่ถูกซ่อนจาก
+   *    เครื่องอื่นทำให้ `renderProcessControls()` สลับขั้นใต้มือ โฟกัสไปตกช่องของใบเดียวกันในอีกขั้น แล้วลูกศรถัดไป
+   *    บันทึกเหตุผลลงขั้นที่คนไม่ได้เลือกเงียบ ๆ (A2 · ผลตรวจ codex รันเจอ) */
+  const tbl = document.getElementById('entryTable'), view = currentProcess+'|'+date;
+  const act = document.activeElement;
+  const keepNote = act && act.matches && act.matches('#entryTable .row-note') && tbl.dataset.view === view
+    ? act.dataset.order : null;
+  tbl.dataset.view = view;
+  tbl.innerHTML =
     `<thead><tr><th>#</th><th>สัปดาห์</th><th>PO No.</th><th>P/N</th><th>Order Qty</th><th title="อายุงาน — จำนวนวันนับจากวันที่สั่งถึง &quot;วันนี้&quot; · สีเทียบกับกำหนดของขั้นที่เลือกอยู่ ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี · เขียว = ยังไม่เลยกำหนดเท่านั้น ใบที่ทำครบแล้วแต่เลยกำหนดก็ยังแดง">Aging<br>(วัน)</th>
      <th>สะสม ${escapeHtml(procLabel)}</th><th>คงเหลือ</th><th>${isShip ? 'ยอดวันนี้<br><span class="small">(แก้ที่ใบส่งสินค้า)</span>' : 'ยอดวันนี้'}</th>
      <th>หมายเหตุ</th></tr></thead>
      <tbody>${rowsHtml || emptyRow(10,'ไม่พบบรรทัดแผนงาน — นำเข้าแผนงานก่อน หรือปรับตัวกรอง')}</tbody>`;
+  if(keepNote != null){
+    const el = noteInputOf(keepNote);
+    if(el){
+      el.focus({preventScroll:true});
+      /* ⚠️ แต่ถ้าแถวหลุดกรอบที่มองเห็น (เช่น "ซ่อนที่เสร็จ" ซ่อนใบข้างบนไปหลายใบ) ต้องเลื่อนมาให้เห็น
+       *    ไม่งั้นลูกศรถัดไปบันทึกลงใบที่คนมองไม่เห็น (ผลตรวจ codex) · ยังอยู่ในกรอบ = ห้ามเลื่อน
+       *    ขอบล่างรวมข้อความเตือนใต้ช่องด้วย · ขอบบน: กรอบตารางเลื่อน → ใต้ `th` (sticky อยู่ที่ th ไม่ใช่ thead)
+       *    ทั้งหน้าเลื่อน → ใต้แถบแท็บ (th ติดอยู่กับกรอบ ไม่ได้บังแถวบนจอ · ผู้ตรวจ #151) */
+      const r = el.getBoundingClientRect(), wrap = el.closest('.table-wrap');
+      const sc = wrap && wrap.scrollHeight > wrap.clientHeight ? wrap : document.scrollingElement;
+      const cap = sc === wrap ? tbl.querySelector('th') : document.querySelector('nav.tabs');
+      const msg = el.closest('td').querySelector('.note-msg'), rb = (msg || el).getBoundingClientRect().bottom;
+      const top = Math.max(cap ? cap.getBoundingClientRect().bottom : 0, 0);
+      const bottom = Math.min(wrap ? wrap.getBoundingClientRect().bottom : innerHeight, innerHeight);
+      const d = r.top < top ? r.top - top : rb > bottom ? Math.min(rb - bottom, r.top - top) : 0;
+      if(d) sc.scrollBy(0, d);
+    }
+  }
 
   document.querySelectorAll('#entryTable input.row-input').forEach(inputEl=>{
     inputEl.addEventListener('keydown', function(e){
@@ -2633,21 +2679,16 @@ function renderEntryTable(){
    *    รายการที่ต้องนับมือให้ตรงกับโค้ดที่อยู่คนละที่ คือของที่จะหลุดเสมอ */
   document.querySelectorAll('#entryTable select.row-note').forEach(sel=>{
     sel.addEventListener('change', function(){
-      const oid = this.dataset.order;
-      const redraw = saveEntryNote(oid, this.value, date);
+      const oid = this.dataset.order, key = oid+'|'+currentProcess+'|'+date;
+      const res = saveEntryNote(oid, this.value, date);
+      const hadMsg = !!noteMsg && noteMsg.key === key;
+      if(!res.ok) noteMsg = {key, why: res.why};
+      else if(hadMsg) noteMsg = null;   // บันทึกได้แล้ว ข้อความปฏิเสธเก่าของแถวนี้ต้องไม่ค้าง
       renderRecordEditor();
       renderSyncBadge();
-      if(!redraw) return;
-      renderEntryTable();
-      /* ⚠️ ต้องคืนโฟกัสเอง — วาดตารางใหม่แล้วอิลิเมนต์เดิมหายไปพร้อมโฟกัส
-       *    Chrome ยิง change **ทุกครั้งที่กดลูกศร** บน select ที่ยังไม่เปิดรายการ
-       *    พอโฟกัสหลุดตั้งแต่ลูกศรครั้งแรก ลูกศรครั้งต่อไปไม่ถึงช่องนี้แล้ว
-       *    เหตุผลตัวที่สองเป็นต้นไปจึงเอื้อมไม่ถึงด้วยแป้นพิมพ์ และค่าที่ค้างอยู่คือ
-       *    ตัวแรกของรายการซึ่งเขาไม่ได้ตั้งใจเลือก (ผู้ตรวจ #115 รันพิสูจน์บน Chromium)
-       *    ช่องยอดมี pendingFocusOrderId คืนให้อยู่แล้ว ช่องนี้ต้องมีของตัวเอง (G2) */
-      const again = document.querySelector(
-        `#entryTable select.row-note[data-order="${CSS.escape(oid)}"]`);
-      if(again) again.focus();
+      /* ถูกปฏิเสธต้องวาดใหม่เสมอ — ดีดช่องกลับเป็นค่าที่บันทึกไว้ และขึ้นข้อความใต้ช่อง
+       * ⚠️ ไม่ต้องคืนโฟกัสเองแล้ว `renderEntryTable()` คืนให้ช่องเหตุผลเอง (ดูที่นั่น) */
+      if(!res.ok || res.redraw || hadMsg) renderEntryTable();
     });
   });
 }
@@ -2813,10 +2854,32 @@ function saveEntryValue(orderId, rawVal, date){
   doSync();
 }
 
+/** ช่องเหตุผลของใบนั้นในตารางคีย์ยอด (ตัวเลือก `.row-note` ครอบทั้ง select และช่องพิมพ์) */
+function noteInputOf(oid){
+  return document.querySelector(`#entryTable .row-note[data-order="${CSS.escape(oid)}"]`);
+}
+
+/** สถานะของหมายเหตุที่ตาเห็นบนแถว — ว่าง · ปิด · ข้อความ (หลักการวาดใหม่ของ `saveEntryNote()`) */
+function noteLook(s){
+  const t = String(s==null?'':s).trim();
+  return !t ? 'ว่าง' : t === NOTE_CLEARED ? 'ปิด' : 'ข้อความ';
+}
+
+/** ข้อความใต้ช่องเหตุผลของแถวที่ถูกปฏิเสธ · ข้อความ voided คือข้อความเดิมของ toast ทุกตัวอักษร (ย้ายแค่ที่) */
+function noteMsgText(m){
+  return m.why === 'voided' ? 'รายการของวันนี้ถูกยกเลิกไว้ — ถ้าต้องการใช้อีกครั้ง ให้คีย์ยอดทับก่อน'
+    : m.why === 'reserved' ? 'คำนี้ระบบใช้บอกที่มาของยอด — พิมพ์คำอื่น'
+    : m.why === 'long' ? `ยาวเกิน ${NOTE_MAX} ตัวอักษร — ไม่ได้บันทึก`
+    : 'บันทึกเหตุผลไม่ได้';
+}
+
 /** บันทึกเหตุผลของแถวในหน้าคีย์ยอดรายวัน — เขียนช่อง `note` ของรายการวันนั้น
  *
- *  คืน `true` เมื่อ **ตารางต้องถูกวาดใหม่** — สร้างรายการยอด 0 ขึ้นใหม่ หรือการเลือกถูกปฏิเสธ
- *  จนต้องดีดช่องกลับ · คืน `false` เมื่อไม่มีอะไรบนตารางเปลี่ยน (ดูเหตุผลที่ตัวจับ change)
+ *  คืน `{ok, redraw, why}` (11 ธ.ค. 2569 · เดิมคืน true/false = "ต้องวาดใหม่ไหม")
+ *  · `ok:false` = ถูกปฏิเสธ ไม่มีอะไรถูกเขียน · `why` คือเหตุ (`ship` `voided` `long` `reserved`)
+ *    ผู้เรียกเอาไปขึ้นข้อความใต้ช่องของแถวนั้น (`noteMsgText`) · ต้องวาดใหม่เสมอเพื่อดีดช่องกลับ
+ *  · `ok:true, redraw` = ตารางต้องถูกวาดใหม่ไหม (หลักการอยู่ที่ `return` ของทาง record เดิม)
+ *  ⚠️ ลำดับด่าน: ส่งของ → ยกเลิกไว้ → ยาวเกิน → คำสงวน → ค่าไม่เปลี่ยน · ห้ามสลับ (เหตุผลอยู่ที่แต่ละด่าน)
  *
  *  ⚠️ ด่านเดียวกับ saveEntryValue — ยอดส่งของมีทางเขียนทางเดียวคือหน้าใบส่งสินค้า (A2)
  *     และ `note` ของแถว shipping คือคำว่า "จากใบส่งสินค้า" ที่ระบบใช้บอกที่มาของยอด
@@ -2825,9 +2888,9 @@ function saveEntryValue(orderId, rawVal, date){
 function saveEntryNote(orderId, value, date){
   if(currentProcess === 'shipping'){
     toast('แถวส่งของแก้ที่หน้าใบส่งสินค้า — หน้านี้แสดงผลอย่างเดียว');
-    return false;   // แถวส่งของไม่มีช่องเลือกอยู่แล้ว ไม่มีอะไรต้องดีดกลับ
+    return {ok:false, why:'ship'};   // คง toast — แถวส่งของไม่มีช่องเหตุผล จึงไม่มีที่ให้เขียนข้อความใต้ช่อง
   }
-  const note = String(value==null?'':value);
+  const note = String(value==null?'':value).trim();
   const idx = state.records.findIndex(r=>r.orderId===orderId && r.process===currentProcess && r.date===date);
   const cur = idx>-1 ? String(state.records[idx].note==null?'':state.records[idx].note) : '';
   /* ⚠️ ด่าน voided ต้องมา **ก่อน** ด่าน "ค่าไม่เปลี่ยน" ข้างล่าง
@@ -2838,18 +2901,16 @@ function saveEntryNote(orderId, value, date){
    *
    *    saveEntryValue ปลุกรายการที่ยกเลิกให้เมื่อพิมพ์ยอดทับ เพราะนั่นคือการกู้คืนโดยเจตนา
    *    แต่การใส่เหตุผลไม่ใช่ — ปลุกแล้วยอดที่ถูกยกเลิกจะกลับเข้ายอดสะสมโดยคนกดไม่ได้สั่ง (B1) */
-  if(idx>-1 && state.records[idx].voided){
-    toast('รายการของวันนี้ถูกยกเลิกไว้ — ถ้าต้องการใช้อีกครั้ง ให้คีย์ยอดทับก่อน');
-    return true;    // ต้องดีดช่องกลับ ไม่งั้นจอโชว์เหตุผลที่ไม่ได้บันทึก
-  }
-  /* รับเฉพาะค่าว่าง (ล้างหมายเหตุ) · ค่าที่อยู่ในรายการ · หรือค่าเดิมของแถวนั้นเอง
-   * ค่าเดิมที่ไม่อยู่ในรายการเกิดได้จริงเมื่อเครื่องอื่นใช้รายการคนละชุด จึงต้องเลือกค้างไว้ได้
-   * ห้ามรับค่าอื่น ไม่งั้นช่องนี้กลายเป็นทางเขียนข้อความอะไรก็ได้ลง note ซึ่งชนกับที่มาของยอด */
-  if(note !== '' && note !== cur && !ENTRY_NOTES.includes(note)){
-    toast('เหตุผลนี้ไม่อยู่ในรายการ');
-    return true;    // เช่นเดียวกัน ต้องดีดกลับ
-  }
-  if(idx>-1 && cur === note) return false;
+  if(idx>-1 && state.records[idx].voided) return {ok:false, why:'voided'};
+  /* สองด่านนี้แทนด่าน "ต้องอยู่ใน ENTRY_NOTES" เดิม (11 ธ.ค. 2569 — เจ้าของให้พิมพ์เหตุผลเองได้)
+   * · ยาวเกิน — ช่องพิมพ์บนจอจะมี maxlength อยู่แล้ว ด่านนี้กันทางที่เรียกฟังก์ชันตรง
+   * · คำสงวน — `note` ทำสองหน้าที่ (ดู `SOURCE_*`) ซ้ำแล้วคอลัมน์แหล่งที่มากับตัวกรอง "กรอกมือ" พังเงียบ
+   *   ⚠️ ต้องเทียบผ่านค่าคงที่เท่านั้น — `tests/entry-note.spec.js` แดงถ้าเทียบข้อความดิบ */
+  if(note.length > NOTE_MAX) return {ok:false, why:'long'};
+  if(note === SOURCE_SHIP_IMPORT || note === SOURCE_DELIVERY) return {ok:false, why:'reserved'};
+  // ⚠️ เทียบกับค่าดิบ ไม่ trim ฝั่งค่าเดิม — `' เครื่องเสีย '` ที่ซิงค์มาต้องถูกเขียนเป็นค่าที่ตัดแล้วได้
+  //    ไม่งั้นเลือก 'เครื่องเสีย' แล้วไม่บันทึก ช่องเด้งกลับเป็น "(ค่าเดิม)" (ผลตรวจ codex)
+  if(idx>-1 && cur === note) return {ok:true, redraw:false};
   const now = new Date().toISOString();
   if(idx>-1){
     /* ⚠️ ห้ามแตะ `deviceName` ตรงนี้ — คอลัมน์ในหน้าแก้ไขรายการชื่อ "เครื่องที่กรอก"
@@ -2884,13 +2945,15 @@ function saveEntryNote(orderId, value, date){
      *                     (ทางนี้คือเส้นทางที่คนใช้จริงมากที่สุด: คีย์ยอดก่อน แล้วค่อยใส่เหตุผล)
      *      มีค่า → ว่าง   ช่องค้างเป็น "— ไม่ระบุ —" ทั้งที่เรื่องของวันก่อนยังไม่ปิด
      *
-     *    ⚠️ อย่าเขียนเป็นรายการกรณี แล้วไล่เติมทีละข้อ — สองรอบก่อนทำแบบนั้นแล้วตกทั้งสองรอบ
-     *    เงื่อนไขคือ "ความว่างเปลี่ยน" บวกกรณีค่าเดิมนอกรายการ (ตัวเลือก "(ค่าเดิม)" ต้องหาย)
-     *    ส่วนการเปลี่ยนจากคำหนึ่งไปอีกคำในรายการ ไม่มีอะไรบนตารางเปลี่ยน จึงไม่ต้องวาด
-     *    (ผู้ตรวจวัดแล้ว: กดลูกศรรัว 7 ครั้ง วาดใหม่ครั้งเดียว — ครั้งที่ออกจากค่าว่าง) */
-    return note === '' || cur === '' || !ENTRY_NOTES.includes(cur);
+     *    ⚠️ อย่าเขียนเป็นรายการกรณี แล้วไล่เติมทีละข้อ — สามรอบก่อนทำแบบนั้นแล้วตกทุกรอบ
+     *    ตั้งแต่ 11 ธ.ค. 2569 เงื่อนไขคือ **"สถานะสามแบบเปลี่ยน"** (`noteLook()` ว่าง · ปิด · ข้อความ)
+     *    ครอบทั้งความว่างข้างบน และคำปิด (ปุ่มปิดเรื่องของช่องพิมพ์ในใบถัดไปขึ้นกับมัน)
+     *    ข้อความหนึ่งไปอีกข้อความ ไม่มีอะไรบนตารางเปลี่ยน จึงไม่ต้องวาด
+     *    ⚠️ `|| !ENTRY_NOTES.includes(cur)` เป็นของชั่วคราวตราบที่ยังเป็นช่องเลือก (ตัวเลือก "(ค่าเดิม)"
+     *       ข้างบน) · ลบพร้อมช่องเลือกในใบถัดไป */
+    return {ok:true, redraw: noteLook(cur) !== noteLook(note) || !ENTRY_NOTES.includes(cur)};
   } else {
-    if(note === '') return false;   // ไม่มีรายการ และไม่ได้เลือกอะไร = ไม่ต้องสร้างแถวเปล่า
+    if(note === '') return {ok:true, redraw:false};   // ไม่มีรายการ และไม่ได้ใส่อะไร = ไม่ต้องสร้างแถวเปล่า
     /* ⚠️ เจ้าของเลือก 27 ต.ค. 2026 ให้เลือกเหตุผลได้แม้ยังไม่คีย์ยอด แล้ว **บันทึกยอดเป็น 0**
      *    เพราะเหตุผลมักจำเป็นตอน "วันนี้ไม่ได้ผลิต" ซึ่งคือตอนที่ยังไม่มียอด
      *    ผลที่ตามมาและยอมรับไว้: เกิดรายการยอด 0 ขึ้นจริง ซึ่งมีความหมายว่า "วันนี้ผลิต 0"
@@ -2901,7 +2964,7 @@ function saveEntryNote(orderId, value, date){
   }
   saveState();
   doSync();
-  return true;      // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
+  return {ok:true, redraw:true};      // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
 }
 
 /* ---------- Render: ยอดคงคลัง FG ---------- */
