@@ -61,7 +61,14 @@ function cmpText(a, b){
   return String(a == null ? '' : a).localeCompare(String(b == null ? '' : b));
 }
 
-function numFmt(n){ return (Number(n)||0).toLocaleString('en-US'); }
+/* ⚠️ ตัวจัดรูปเก็บไว้บนตัวฟังก์ชันเอง ไม่สร้างใหม่ทุกครั้ง — toLocaleString('en-US') สร้าง Intl ใหม่ทุกการเรียก
+   วัดได้ ~10µs ต่อครั้ง (1,400 ครั้ง ≈ 15ms) ซึ่งเป็นต้นทุนหลักของรายการใบที่เลยกำหนดส่ง 700 แถว (11 ธ.ค. 2569)
+   ผลลัพธ์เหมือนเดิมทุกตัวอักษร: สเปกนิยาม toLocaleString ให้เท่ากับ Intl.NumberFormat(locale).format
+   ⚠️ ไม่ใช้ const ระดับบนสุด — โค้ดที่เรียก numFmt ก่อนถึงบรรทัดประกาศจะติด TDZ */
+function numFmt(n){
+  const f = numFmt.f || (numFmt.f = new Intl.NumberFormat('en-US'));
+  return f.format(Number(n)||0);
+}
 
 let toastTimer=null;
 function toast(msg){
@@ -2219,7 +2226,9 @@ function lateStageOf(order, cum, dl, refISO){
  *
  *  ⚠️ เลือกด้วย **วันกำหนดที่น้อยที่สุด** ไม่ใช่ "ขั้นแรกในสาย" — วันกำหนดตั้งเองได้ จึงไม่รับประกัน
  *     ว่าเรียงจากน้อยไปมากตามลำดับสาย (A4) · เสมอกันให้ขั้นต้นน้ำชนะ
- *  ⚠️ ไล่ MAIN_PROCESSES ไม่ใช่ PROCESSES ด้วยเหตุผลเดียวกับ lateStageOf() (A3 · A5) */
+ *  ⚠️ ไล่ MAIN_PROCESSES ไม่ใช่ PROCESSES ด้วยเหตุผลเดียวกับ lateStageOf() (A3 · A5)
+ *  ⚠️ **ตั้งแต่ 11 ธ.ค. 2569 ไม่มีผู้เรียกแล้ว** — รายการบน Dashboard เปลี่ยนไปนับจากกำหนดส่ง
+ *     (เจ้าของเคาะ) · คงไว้ตามคำสั่ง ไม่ลบเอง ถ้าจะลบเป็นใบแยกที่เจ้าของสั่ง */
 function lateSinceOf(order, cum, dl, refISO){
   let best = null;
   MAIN_PROCESSES.forEach(p=>{
@@ -3734,6 +3743,30 @@ function localDayOf(ts){
   return isNaN(d.getTime()) ? s.slice(0,10) : isoLocal(d);
 }
 
+/** ยอดค้างหน้าแต่ละขั้นของ **ใบเดียว** — บวกเข้า `acc` แล้วคืน `acc` ตัวเดิม
+ *  `q` = ยอดสั่งที่เป็นตัวเลขแล้ว (`Number(orderQty)||0`) · `cumArr` = ยอดสะสมเรียงตาม MAIN_PROCESSES
+ *  ขั้นแรก = ยอดสั่ง − ที่ทำเสร็จ · ขั้นถัดไป = ที่ไหลเข้ามา − ที่ทำเสร็จ
+ *
+ *  🔒 **สูตรเดียวของ "ค้างหน้าขั้น" ทั้งแอป** (11 ธ.ค. 2569) — `wipDailySeries()` กับกราฟรายใบ
+ *     ของรายการใบที่เลยกำหนดส่ง (`wtDueData()`) เรียกตัวนี้ร่วมกัน · เขียนชุดที่สองเมื่อไหร่
+ *     ผลรวมรายใบกับกราฟยอดค้างรายวันจะหลุดจากกันโดยไม่มีอะไรฟ้อง (A1 · A3)
+ *  ⚠️ บวกเข้าอาร์เรย์ที่ส่งมา ไม่คืนอาร์เรย์ใหม่ — `wipDailySeries()` เรียกมัน ใบ × วัน
+ *     (712 × 90 รอบที่ช่วง 90 วัน) สร้างอาร์เรย์ใหม่ทุกรอบโดยไม่จำเป็น
+ *  ⚠️ ไม่ได้กรอง voided เอง — ผู้เรียกต้องส่งยอดสะสมที่ข้าม record ที่ยกเลิกแล้วมา (A1) */
+function wipFlowAdd(q, cumArr, acc){
+  let prev = q;
+  for(let s=0; s<cumArr.length; s++){
+    /* ⚠️ ของที่ไหลต่อไปขั้นถัดไป ต้องไม่เกินของที่ไหลเข้ามา
+       ใบที่ข้อมูลย้อนแย้ง (คีย์ขั้นหลังมากกว่าขั้นหน้า) ถ้าไม่ครอบตรงนี้
+       ยอดค้างรวมทุกขั้นจะโตเกินยอดสั่งของใบนั้น ซึ่งเป็นเลขที่ไม่มีอยู่จริง
+       ความย้อนแย้งมีแถบฟ้องของมันเองอยู่บนหน้านี้แล้ว (#wtAnom · hasOrderAnomaly) */
+    const done = Math.min(cumArr[s], q, prev);
+    acc[s] += prev - done;
+    prev = done;
+  }
+  return acc;
+}
+
 function wipDailySeries(startISO, endISO, subName){
   const mains = MAIN_PROCESSES;
   const orders = activeOrders().filter(o=> !subName || o.subName === subName);
@@ -3792,16 +3825,7 @@ function wipDailySeries(startISO, endISO, subName){
     const tot = mains.map(()=>0);
     for(let i=0; i<orders.length; i++){
       if(born[i] && born[i] > iso) continue;
-      let prev = qty[i];
-      for(let sIdx=0; sIdx<mains.length; sIdx++){
-        /* ⚠️ ของที่ไหลต่อไปขั้นถัดไป ต้องไม่เกินของที่ไหลเข้ามา
-           ใบที่ข้อมูลย้อนแย้ง (คีย์ขั้นหลังมากกว่าขั้นหน้า) ถ้าไม่ครอบตรงนี้
-           ยอดค้างรวมทุกขั้นจะโตเกินยอดสั่งของใบนั้น ซึ่งเป็นเลขที่ไม่มีอยู่จริง
-           ความย้อนแย้งมีแถบฟ้องของมันเองอยู่บนหน้านี้แล้ว (#wtAnom · hasOrderAnomaly) */
-        const done = Math.min(cum[i][sIdx], qty[i], prev);
-        tot[sIdx] += prev - done;
-        prev = done;
-      }
+      wipFlowAdd(qty[i], cum[i], tot);
     }
     mains.forEach((p,sIdx)=>data[p].push(tot[sIdx]));
   }
@@ -4013,27 +4037,27 @@ function wtDueData(sub){
     if(!o.orderDate || st.code === 'baddate'){ n.unknown++; return; }
     if(st.code === 'late'){
       n.late++;
-      // ค้างที่ขั้นแรกในสายที่ยังไม่ถึงยอดสั่ง — ขั้นที่ต้องไปตามก่อน
-      const at = MAIN_PROCESSES.find(p=>(c[p] || 0) < (Number(o.orderQty) || 0));
-      /* 🚨 จำนวนวันต้องคิดจาก **กำหนดของขั้นที่ทำให้ใบนี้ล่าช้า** ไม่ใช่กำหนดส่ง
-         ใบเข้ากล่องนี้ด้วยเกณฑ์ "ขั้นไหนขั้นหนึ่งเลยกำหนดของขั้นนั้น" (A5)
-         ค่าตั้งต้นคือ winding 10 วัน · shipping 28 วัน จึงมีช่วง 18 วันที่ใบล่าช้าแล้ว
-         แต่ยังไม่ถึงกำหนดส่ง · คิดจากกำหนดส่งแล้วได้ "เลยมา −13 วัน" บนกล่องชื่อ
-         "ใบที่ล่าช้านานที่สุด" (ผู้ตรวจ #132 รอบ 4 รันพิสูจน์)
-         ⚠️ ครอบที่ 0 ไม่พอ — มันกลบความต่างระหว่าง "เลยมาวันนี้" กับ "ยังไม่ถึงกำหนดส่งอีก 16 วัน"
-         lateP ไม่เป็น null แน่นอนเมื่อ st.code === 'late' และ dl[lateP] ผ่านมาแล้วเสมอ จึงไม่ติดลบ */
-      /* 🚨 ใช้ lateSinceOf() ไม่ใช่ lateStageOf() — เลขนี้ทำสองหน้าที่: แสดงบนแถว **และ**
-         เป็นกุญแจเรียงของกล่อง จึงต้องเทียบข้ามแถวได้ ดูเหตุผลเต็มที่ lateSinceOf()
-         ⚠️ เปลี่ยนกลับไปใช้ lateStageOf() เมื่อไหร่ กล่องจะเรียงกลับทางทันที */
-      const lateP = lateSinceOf(o, c, dl, ref);
-      lates.push({o, at, lateP, over: lateP ? daysBetween(dl[lateP], ref) : null});
+      /* 🔒 **รายการ "ใบที่เลยกำหนดส่ง" มีเฉพาะใบที่เลยกำหนดส่งแล้ว** — เจ้าของเคาะ 11 ธ.ค. 2569
+         ส่วนช่อง "ล่าช้า" ของโดนัท (n.late ข้างบน) **คงเกณฑ์เดิมทั้งระบบ (A5)** ห้ามแตะ
+         รายการจึงเป็นส่วนหนึ่งของช่องนั้นเสมอ ไม่มีทางมากกว่า · หัวของส่วนล่างบอกส่วนต่างไว้
+         ⚠️ ใช้ `>` แบบเดียวกับ lateStageOf() → เลยกำหนดส่งอย่างน้อย 1 วันเสมอ ไม่มีศูนย์ไม่มีติดลบ
+         ⚠️ กำหนดส่งเป็น null (ยังไม่ตั้ง · A4) = ตัดสินไม่ได้ จึงไม่อยู่ในรายการ ห้ามเดาเป็น 0 */
+      if(dl.shipping && ref > dl.shipping){
+        const q = Number(o.orderQty) || 0;
+        /* ยอดค้างรายขั้นนับทุกยอดที่คีย์ไว้ (buildCumMap ตัวเดียวกับกราฟ PO) ตามข้อตกลง 11 ธ.ค. 2569
+           คิดทุกแถวเพราะแถวต้องมี "ค้างรวม" · ราคาแค่ไม่กี่การบวกต่อใบ */
+        const wip = wipFlowAdd(q, MAIN_PROCESSES.map(p=>Number(c[p]) || 0), MAIN_PROCESSES.map(()=>0));
+        // "ค้างที่" = แท่งซ้ายสุดที่ไม่ใช่ 0 ของกราฟรายใบ — คำบนแถวกับกราฟจึงชี้ขั้นเดียวกันเสมอ
+        const ai = wip.findIndex(v=>v > 0);
+        lates.push({o, c, q, wip, days: daysBetween(dl.shipping, ref),
+          tot: wip.reduce((a, v)=>a + v, 0), at: ai < 0 ? null : MAIN_PROCESSES[ai]});
+      }
     }
     else if(st.code === 'soon') n.soon++;
     else n.ok++;
   });
-  lates.sort((a, b)=>(b.over || 0) - (a.over || 0)
-    || String(a.o.poNo).localeCompare(String(b.o.poNo))
-    || String(a.o.pn).localeCompare(String(b.o.pn)));
+  // ⚠️ cmpText ไม่ใช่ localeCompare ตรง ๆ — รหัส PO / P/N ที่ซิงค์มาเป็น number ได้
+  lates.sort((a, b)=>(b.days - a.days) || cmpText(a.o.poNo, b.o.poNo) || cmpText(a.o.pn, b.o.pn));
   return {n, lates};
 }
 
@@ -4092,30 +4116,219 @@ function wtRenderDue(sub){
     + `<div class="wtnote">รวม ${numFmt(total)} ใบ — เท่ากับเลขกลางวงพอดี`
     + (sub ? ` · เฉพาะ ${escapeHtml(sub)}` : '') + '</div>';
 
-  const top = lates.slice(0, 5);
-  document.getElementById('wtLate').innerHTML = (top.length
-    ? top.map(x=>{
-        /* P/N ต้องอยู่ด้วย — PO เดียวกันคนละ P/N มีได้สองใบ ไม่งั้นได้สองแถวที่อ่านเหมือนกันทุกตัวอักษร
-           (กฎเดียวกับ data-anom-row = poNo|pn · ผู้ตรวจ #132 รอบ 10) · escapeHtml ครอบ String() ให้ P/N ที่เป็นตัวเลข
-           ⚠️ ลำดับใน DOM ต้องเป็น po → dd → wh เพราะ .wh กินเต็มบรรทัดล่าง (grid-column:1/-1)
-              สลับลำดับเมื่อไหร่ grid จะดันจำนวนวันลงไปอยู่บรรทัดที่สามเอง
-           ⚠️ `|| '—'` ให้ P/N ด้วย เหมือน subName ข้าง ๆ — ใบที่ซิงค์มาโดย pn ว่าง
-              จะได้แถวขึ้นต้นด้วย " · " ลอย ๆ (ผู้ตรวจ #132 รอบ 11) */
-        const where = `${escapeHtml(x.o.pn || '—')} · ${sub ? '' : escapeHtml(x.o.subName || '—') + ' · '}`
-          + `ค้างที่ ${escapeHtml(x.at ? ((PROCESS_BY_ID[x.at] || {}).short || x.at) : '—')}`;
-        return `<div class="wtlr"><span class="po">${escapeHtml(x.o.poNo)}</span>`
-        // กิ่ง null เป็นด่านกันพลาด ไม่ใช่กรณีที่เกิดจริง — ใบที่สถานะ late ต้องมีขั้นที่เลยกำหนดเสมอ
-        + `<span class="dd">${x.over == null ? 'ไม่ได้ตั้งวันกำหนด'
-            : 'เลยกำหนด ' + escapeHtml((PROCESS_BY_ID[x.lateP] || {}).short || x.lateP) + ' มา ' + numFmt(x.over) + ' วัน'}</span>`
-          // title เป็นตาข่ายชั้นสอง เผื่อ P/N กับชื่อขั้นยาวจนบรรทัดล่างยังไม่พอ
-          + `<span class="wh" title="${where}">${where}</span></div>`;
-      }).join('')
-    : '<div class="wtnote">ไม่มีใบที่ล่าช้า</div>')
-    /* ⚠️ คำอธิบายคงที่ของกล่องนี้ย้ายไปอยู่ใน <details class="wtexp"> ใต้หัวข้อเดียวกันแล้ว
-       (เจ้าของสั่ง 12 พ.ย. 2569) · ใต้กล่องเหลือเฉพาะเลขที่เปลี่ยนไปตามข้อมูลจริง
-       🚨 ห้ามเอาคำอธิบายกลับมาวาดด้วยสคริปต์ — กล่องที่คนเพิ่งกางจะหุบเองทุก 20 วิ (G2) */
-    + (lates.length > top.length
-        ? `<div class="wtnote">แสดง ${numFmt(top.length)} จาก ${numFmt(lates.length)} ใบ</div>` : '');
+  /* ส่วนล่างของพาเนล "ใบที่เลยกำหนดส่ง" (เจ้าของเคาะ 11 ธ.ค. 2569) แทนกล่อง 5 แถวเดิมใต้โดนัท
+     ⚠️ n.late คือเลขช่อง "ล่าช้า" ของวงนี้ — ส่งไปให้หัวส่วนล่างบอกส่วนต่างให้สองเลขต่อกันได้ */
+  wtRenderLd(sub, n.late, lates);
+}
+
+/* ---------- ส่วนล่าง: ใบที่เลยกำหนดส่ง · กราฟยอดค้างรายขั้นของใบที่เลือก ----------
+ * 🔒 เจ้าของเคาะผังและข้อตกลงทั้งชุด 11 ธ.ค. 2569 (รายการซ้าย กราฟขวา · ทุกใบ เลื่อนในกรอบ ·
+ *    เปิดมาเลือกแถวแรก · ใบที่เลือกหลุดจากรายการ → เลือกแถวแรก + บอกว่าใบเดิมไม่อยู่แล้ว)
+ * 🚨 HTML ของส่วนนี้ (หัว · ช่องค้นหา · กล่องพับ) อยู่ใน HTML คงที่ สคริปต์วาดเฉพาะแถว หัวกราฟ และกราฟ
+ *    ซิงค์อัตโนมัติวาดหน้านี้ใหม่บ่อย — ใบที่เลือก · คำค้น · ตำแหน่งเลื่อน · โฟกัส ต้องรอดทุกรอบ (G2)
+ * ⚠️ ใช้คำนำหน้า wtLd / .ld — ชื่อ #wtLate .wtlate .wtlh .wtlr ว่างแล้วแต่ห้ามเอากลับมาใช้ */
+
+/** วาดหัวส่วน + ตัดสินใบที่เลือก แล้ววาดแถวกับกราฟ · rows มาจาก wtDueData() เรียงแล้ว */
+function wtRenderLd(sub, nLate, rows){
+  const prevRows = wtLd.rows;
+  wtLd.rows = rows;
+  const cnt = document.getElementById('wtLdCount'), grid = document.getElementById('wtLdGrid');
+  const subChanged = sub !== wtLd.sub;
+  wtLd.sub = sub;
+  // เปลี่ยน Sub-Name เอง = คนรู้ตัวว่ารายการเปลี่ยน บรรทัด "ไม่อยู่ในรายการแล้ว" ของหน่วยเดิมจึงล้างทิ้ง
+  if(subChanged) wtLd.gone = '';
+  if(!rows.length){
+    cnt.textContent = (sub ? `ไม่มีใบที่เลยกำหนดส่งใน ${sub}` : 'ไม่มีใบที่เลยกำหนดส่ง')
+      // ⚠️ ต้องต่อกับเลขช่อง "ล่าช้า" ของโดนัทได้เสมอ แม้รายการว่าง (ข้อตกลง 11 ธ.ค. 2569)
+      + (nLate > 0 ? ` · ${numFmt(nLate)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง` : '');
+    // ⚠️ style.display ไม่ใช่ attribute hidden — .ldgrid เป็น display:grid ซึ่งชนะ [hidden] (กับดักเดียวกับ .wtanom)
+    grid.style.display = 'none';
+    return;
+  }
+  grid.style.display = '';
+  /* ⚠️ ส่วนที่บอก "อีก N ใบ" ขึ้นเฉพาะเมื่อ N > 0 — วันที่ใบล่าช้าทุกใบเลยกำหนดส่งแล้ว
+     "อีก 0 ใบ…ยังไม่ถึงกำหนดส่ง" จริงแต่อ่านแปลก (Tess ตรวจ #150 · เจ้าของเลือกแก้ 12 ธ.ค. 2569)
+     สองเลขยังต่อกันได้ เพราะจำนวนแถวเท่าเลขช่อง "ล่าช้า" พอดีในวันนั้น */
+  const rest = nLate - rows.length;
+  cnt.textContent = `${numFmt(rows.length)} ใบ · เรียงจากเลยกำหนดส่งนานสุด`
+    + (rest > 0 ? ` · อีก ${numFmt(rest)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง` : '');
+  if(!rows.some(r=>String(r.o.id) === wtLd.sel)){
+    /* ใบที่เลือกหลุดเพราะข้อมูลเปลี่ยน (คีย์ส่งครบ · ยกเลิก · ซิงค์มา) → เลือกแถวแรก และบอก ห้ามสลับเงียบ ๆ
+       หลุดเพราะคนเปลี่ยน Sub-Name เอง → เลือกแถวแรกเงียบ ๆ (ตาม mock ที่เจ้าของตรวจผ่าน) */
+    const old = wtLd.sel == null ? null : prevRows.find(r=>String(r.o.id) === wtLd.sel);
+    if(old && !subChanged) wtLd.gone = String(old.o.poNo == null ? '' : old.o.poNo);
+    wtLd.sel = String(rows[0].o.id);
+  }
+  wtLdRowsDraw();
+  wtLdDetail();
+}
+
+/** วาดแถวในกรอบ — ใช้ทั้งตอนวาดหน้าและตอนพิมพ์ค้นหา (กราฟไม่เปลี่ยนตามการพิมพ์) */
+function wtLdRowsDraw(){
+  const box = document.getElementById('wtLdRows'), sub = wtLd.sub, rows = wtLd.rows;
+  const raw = document.getElementById('wtLdSearch').value.trim();
+  const q = raw.toLowerCase();
+  // ⚠️ ครอบ String() — รหัส PO / P/N ที่ซิงค์มาเป็น number ได้ · null ต้องไม่กลายเป็นคำว่า "null"
+  const low = v=>String(v == null ? '' : v).toLowerCase();
+  const shown = q ? rows.filter(r=>low(r.o.poNo).includes(q) || low(r.o.pn).includes(q)) : rows;
+  document.getElementById('wtLdFound').textContent = !q ? ''
+    : shown.length ? `พบ ${numFmt(shown.length)} จาก ${numFmt(rows.length)} ใบ` : `ไม่พบใบที่ตรงกับ “${raw}”`;
+  const items = shown.map(r=>{
+    const o = r.o;
+    const pn = o.pn == null || o.pn === '' ? '—' : String(o.pn);
+    // เลือก Sub-Name อยู่แล้วไม่ต้องซ้ำชื่อหน่วยทุกแถว
+    const who = sub ? pn : `${pn} · ${o.subName || '—'}`;
+    const atName = r.at ? ((PROCESS_BY_ID[r.at] || {}).short || r.at) : '—';
+    const tot = `ค้างที่ ${atName} · ค้างรวม ${numFmt(r.tot)}`;
+    /* บรรทัดล่าง: ซ้ายยอมถูกตัดด้วย … ขวา (ค้างที่ · ค้างรวม) ไม่ถูกตัด · title เก็บทั้งบรรทัดไว้
+       ⚠️ ทุกค่าที่ลง innerHTML ผ่าน escapeHtml() (G3) · key ไปทาง dataset ซึ่งไม่ตีความ HTML */
+    const inner = `<span class="l1"><span class="po">${escapeHtml(o.poNo)}</span>`
+      + `<span class="dd">เลยกำหนดส่ง ${numFmt(r.days)} วัน</span></span>`
+      + `<span class="l2" title="${escapeHtml(who + ' · ' + tot)}"><span class="wh">${escapeHtml(who)}</span>`
+      + `<span class="tot">${escapeHtml(tot)}</span></span>`;
+    return { key: String(o.id), inner, pressed: String(String(o.id) === wtLd.sel) };
+  });
+  const sig = items.map(x=>x.key + '' + x.pressed + '' + x.inner).join('');
+  /* รอบซิงค์ส่วนใหญ่ข้อมูลไม่เปลี่ยน → แถวเหมือนเดิมทุกตัวอักษร ไม่ต้องแตะ
+     ประหยัดการจัดหน้า 700 แถวทุก 20 วิ
+     ⚠️ ตัวจับคลิกแถวแก้ aria-pressed ตรง ๆ จึงล้าง wtLd.html ทุกครั้ง — ไม่งั้นค่าที่จำไว้ไม่ตรงกับจอ */
+  if(sig === wtLd.html) return;
+  wtLd.html = sig;
+  /* 🚨 แก้แถวเดิม "ในที่" ห้ามเขียนทับทั้งกรอบด้วย innerHTML — แถวใช้ content-visibility:auto
+     แถวที่สร้างใหม่และยังไม่ถูกวาดสูงเท่าค่าเดา (contain-intrinsic-size 34px) ส่วนแถวเดิมจำความสูงจริงไว้
+     ความสูงจริงขึ้นกับฟอนต์ของเครื่อง (เครื่องผู้เขียน 47 = พอดีค่าเดา · เครื่องของ Tess 55)
+     เขียนทับทั้งกรอบเมื่อไหร่ แถวเหนือกรอบหดเป็นค่าเดาทั้งแถบ แล้วตำแหน่งเลื่อนชี้ไปคนละแถว
+     (Tess ตรวจ #150 วัดได้เด้ง 8px ทุกรอบ บางรอบ 176px · G2)
+     🚫 ลองแล้วว่า "จำแถวบนสุดแล้วคืนตามแถวนั้น" ไม่พอ — ตอนวัดหลังเขียนทับ เบราว์เซอร์ยังไม่ได้วาดแถวใหม่
+        ตำแหน่งที่วัดได้จึงคิดจากค่าเดาเหมือนกัน (เจอเองตอนลองบังคับให้แถวสูงไม่เท่าค่าเดา)
+     แก้ในที่ → element เดิมอยู่ต่อ จำความสูงจริงไว้ต่อ ไม่มีอะไรต้องวัดหรือเดา · และโฟกัสไม่หลุดเอง */
+  const act = document.activeElement;
+  const wasKey = act && box.contains(act) && act.dataset ? act.dataset.ldKey : null;
+  const want = new Set(items.map(x=>x.key));
+  const have = new Map();
+  [...box.children].forEach(el=>{
+    // ⚠️ คีย์ซ้ำ (ไม่ควรมี — id ของใบไม่ซ้ำ) หรือแถวที่หลุดไปแล้ว → ทิ้ง
+    if(!el.dataset || !want.has(el.dataset.ldKey) || have.has(el.dataset.ldKey)) el.remove();
+    else have.set(el.dataset.ldKey, el);
+  });
+  items.forEach((x, i)=>{
+    let el = have.get(x.key);
+    if(!el){
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'ldrow';
+      el.dataset.ldKey = x.key;
+    }
+    if(el.__ldInner !== x.inner){ el.innerHTML = x.inner; el.__ldInner = x.inner; }
+    if(el.getAttribute('aria-pressed') !== x.pressed) el.setAttribute('aria-pressed', x.pressed);
+    // ย้ายเฉพาะเมื่อไม่อยู่ที่ของมัน — ปกติมีแค่แถวใหม่ที่ถูกแทรก แถวอื่นไม่ขยับ
+    if(box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  if(wasKey != null && document.activeElement !== act){
+    /* ถึงตรงนี้ได้เมื่อแถวที่โฟกัสอยู่ถูกย้ายที่ (เบราว์เซอร์ปลดโฟกัสตอนย้าย) หรือหลุดจากรายการ
+       ⚠️ หาแถวด้วย dataset ไม่ใช่ attribute selector — ค่ามาจากข้อมูลที่ซิงค์ได้ (กฎเดียวกับหน้า FG)
+       ⚠️ focus({preventScroll:true}) เสมอ — focus() เปล่าเลื่อนกรอบ/หน้าไปหาแถวเองกลางที่คนอ่านอยู่ */
+    const els = [...box.querySelectorAll('.ldrow')];
+    const back = els.find(b=>b.dataset.ldKey === wasKey)
+      || els.find(b=>b.getAttribute('aria-pressed') === 'true')
+      || document.getElementById('wtLdSearch');
+    back.focus({preventScroll: true});
+  }
+}
+
+/** หัวกราฟ + กราฟของใบที่เลือก · หาใบจาก wtLd.rows ไม่ใช่จากแถวที่เห็น — ใบที่ถูกคำค้นกรองหายยังวาดได้ */
+function wtLdDetail(){
+  document.getElementById('wtLdGone').textContent = wtLd.gone ? `${wtLd.gone} ไม่อยู่ในรายการแล้ว` : '';
+  const hd = document.getElementById('wtLdHd'), svgBox = document.getElementById('wtLdSvg');
+  const r = wtLd.rows.find(x=>String(x.o.id) === wtLd.sel);
+  if(!r){ hd.innerHTML = ''; svgBox.innerHTML = ''; return; }
+  const o = r.o, q = r.q;
+  const pn = o.pn == null || o.pn === '' ? '—' : String(o.pn);
+  const full = `${pn} · ${o.subName || '—'}`;
+  const anom = hasOrderAnomaly(r.c);
+  let h = `<div class="l1"><span class="po">${escapeHtml(o.poNo)}</span>`
+    + (anom ? '<span class="badge amber" title="เลขของใบนี้ถูกครอบไว้ ยอดดิบดูได้ที่หน้าแก้ไขรายการ">ข้อมูลย้อนแย้ง</span>' : '')
+    + `<span class="pn" title="${escapeHtml(full)}">${escapeHtml(wtLd.sub ? pn : full)}</span></div>`;
+  /* ⚠️ ยอดสั่งอ่านเป็นเลขไม่ได้ (เช่น '1,234' ที่ซิงค์มา) หรือเป็น 0 → สเกลของกราฟไม่มีฐาน
+     ห้ามปล่อยให้ NaN หรือแกนหารศูนย์โผล่บนจอ (G1) */
+  if(!(q > 0)){
+    hd.innerHTML = h + '<div class="l2"><span class="eq"><span class="k">ยอดสั่ง</span> <b>—</b></span></div>';
+    svgBox.innerHTML = '<div class="ldempty">ใบนี้ไม่มียอดสั่ง จึงวาดกราฟไม่ได้</div>';
+    return;
+  }
+  /* "ส่งแล้ว" = ยอดสั่ง − ค้างรวม (ค่าที่ครอบแล้ว) ให้สมการบนจอลงตัวเสมอ · ใบปกติเท่ากับยอดส่งที่คีย์ไว้พอดี
+     ใบย้อนแย้งไม่เท่า จึงมีบรรทัดสีส้มบอกยอดที่คีย์ไว้ (ข้อตกลงตาม mock ที่เจ้าของตรวจผ่าน) */
+  const shipped = q - r.tot;
+  // มากสุด: เสมอกันเอาขั้นแรกในสาย (`>` ไม่ใช่ `>=`)
+  let mx = 0;
+  for(let i=1; i<r.wip.length; i++) if(r.wip[i] > r.wip[mx]) mx = i;
+  const mp = MAIN_PROCESSES[mx];
+  h += '<div class="l2"><span class="eq">'
+    + `<span class="k">ยอดสั่ง</span> <b>${numFmt(q)}</b><span class="op">−</span>`
+    + `<span class="k">ส่งแล้ว</span> <b>${numFmt(shipped)}</b><span class="op">=</span>`
+    + `<span class="k">ค้างรวม</span> <b>${numFmt(r.tot)}</b></span>`
+    + `<span class="mx"><span class="k">มากสุด</span><i style="background:${escapeHtml(PROCESS_COLORS[mp])}"></i>`
+    + `<span class="k">ค้างหน้า ${escapeHtml((PROCESS_BY_ID[mp] || {}).short || mp)}</span> <b>${numFmt(r.wip[mx])}</b></span></div>`;
+  const keyed = Number(r.c.shipping) || 0;
+  if(anom && shipped !== keyed)
+    /* ข้อความบนจอ ไม่ใช่ title — ต้องอ่านได้โดยไม่ต้องชี้ และติดกระดาษ
+       ⚠️ ห้ามเขียนว่า "มากกว่าที่ขั้นก่อนหน้าทำได้" — ขั้นที่ครอบยอดอาจอยู่ต้นน้ำไกลกว่านั้น
+          (Winding 0 · Inspection 100 · ส่ง 20 → ไหลมาถึง 0 แต่ขั้นก่อนหน้าคีย์ไว้ครบ) ข้อความเดิมจึงโทษผิดขั้น
+          "ยอดที่ไหลมาถึงตามสาย" จริงทุกกรณี · keyed ≥ shipped เสมอเพราะ shipped ผ่าน Math.min กับ keyed มาแล้ว
+          (codex ตรวจ PR #150 ข้อ 4 · เจ้าของเลือกแก้ 11 ธ.ค. 2569) */
+    h += `<div class="ldan">ยอดส่งที่คีย์ไว้ ${numFmt(keyed)} มากกว่ายอดที่ไหลมาถึงขั้นส่งตามสาย (${numFmt(shipped)}) `
+      + `หน้านี้จึงนับ ${numFmt(shipped)} · ยอดดิบดูได้ที่หน้าแก้ไขรายการ</div>`;
+  hd.innerHTML = h;
+  wtLdBars(svgBox, r);
+}
+
+/** กราฟแท่งรายขั้นของใบเดียว หน่วยชิ้น · บนสุดของแกน = ยอดสั่งของใบนั้น (ข้อตกลง 11 ธ.ค. 2569)
+ *  ⚠️ **ฟังก์ชันใหม่ ไม่ขยาย drawStageBars()** — ตัวนั้นฝังหน่วย "ใบ" ไว้สามที่ · สเกลของมันคือ
+ *     "แท่งสูงสุดเต็มแกน" · ช่อง 0 วาดแท่งสูง 0 + เลขตัวหนา และถูกเรียกที่ #wtPo ที่เดียวโดยมีเทสคุม
+ *     ส่วนที่ห้ามซ้ำคือ **สูตร** (wipFlowAdd) ไม่ใช่โค้ดวาด
+ *  ⚠️ ทุกขั้นของ MAIN_PROCESSES ไม่สนการปิดขั้นของกราฟยอดค้าง — แท่งต้องบวกได้เท่าค้างรวมเสมอ */
+function wtLdBars(wrapEl, row){
+  const procs = MAIN_PROCESSES, n = procs.length, q = row.q, wip = row.wip;
+  const po = String(row.o.poNo == null ? '' : row.o.poNo);
+  const avail = Math.max(300, Math.floor(wrapEl.clientWidth) || 0);
+  /* ⚠️ padT 42 ไม่ใช่ 26 — ป้าย "ยอดสั่ง N" ชิดขวาบนเส้นประ ส่วนเลขของแท่งที่ค้างเต็มยอดสั่ง
+     (เช่นตรวจครบแล้วยังไม่ได้ส่ง) อยู่เหนือเส้นเดียวกันพอดี · ระยะที่น้อยกว่านี้ทำให้กรอบของสองข้อความ
+     ทับกันในช่องท้าย (วัดด้วย getBoundingClientRect ที่จอ 819 · เทส "จอหน้างาน" คุมไว้)
+     h 264 ชดเชย 4px ที่เพิ่มให้ padT ความสูงของแกนจึงเท่าเดิม
+     ⚠️ 52px ต่อขั้น: ที่จอ 819 (1024 ซูม 125%) กล่องกราฟเหลือ ~424px · เจ็ดขั้นใช้ 416 ยังอยู่ในกรอบ */
+  const padL = 48, padR = 4, padT = 42, padB = 30, h = 264;
+  const w = Math.max(avail, padL + padR + n * 52);
+  const plotH = h - padT - padB, slotW = (w - padL - padR) / n, barW = Math.min(64, slotW * 0.5);
+  let out = '', hits = '';
+  for(let g=0; g<=4; g++){
+    const val = Math.round(q * g / 4), y = padT + plotH - (val / q) * plotH, top = g === 4;
+    out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}"`
+      + ` stroke="${top ? '#9ca3af' : '#e2e6ed'}" stroke-width="1"${top ? ' stroke-dasharray="5 4"' : ''}/>`
+      + `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" font-size="10" text-anchor="end" fill="#6b7280">${numFmt(val)}</text>`;
+    if(top) out += `<text class="ldtop" x="${w - padR}" y="${(y - 24).toFixed(1)}" font-size="11" text-anchor="end" fill="#6b7280">ยอดสั่ง ${numFmt(q)}</text>`;
+  }
+  out += `<text x="${padL - 6}" y="${padT - 24}" font-size="10" text-anchor="end" fill="#6b7280">ชิ้น</text>`;
+  const sub = `${po} · ยอดสั่ง ${numFmt(q)}`;
+  procs.forEach((p, i)=>{
+    const v = wip[i], gx = padL + i * slotW + slotW / 2;
+    const name = PROCESS_LABELS[p], color = escapeHtml(PROCESS_COLORS[p]);
+    // ค่ามากกว่า 0 แต่น้อยมากสูงอย่างน้อย 2px ให้ต่างจาก 0 · ค่า 0 ไม่มีแท่งเลย (ห้ามมีขีดสีจากความสูงขั้นต่ำ)
+    const bh = v > 0 ? Math.max(2, v / q * plotH) : 0, y = padT + plotH - bh;
+    if(v > 0) out += `<rect data-proc="${escapeHtml(p)}" x="${(gx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}"`
+      + ` width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" rx="1.5">`
+      + `<title>ค้างหน้า ${escapeHtml(name)}: ${numFmt(v)} ชิ้น</title></rect>`;
+    out += `<text x="${gx.toFixed(1)}" y="${(y - 6).toFixed(1)}" font-size="13" font-weight="${v > 0 ? 700 : 400}"`
+      + ` text-anchor="middle" fill="${v > 0 ? '#1f2937' : '#6b7280'}">${numFmt(v)}</text>`
+      + `<text x="${gx.toFixed(1)}" y="${h - 10}" font-size="10" text-anchor="middle" fill="#6b7280">`
+      + `${escapeHtml((PROCESS_BY_ID[p] || {}).short || name)}</text>`;
+    /* ช่องรับเมาส์เต็มความสูงของช่อง วางหลังแท่งทั้งหมด · ป้าย #wtTip ใช้กิ่ง 'one' ของ wtTipHtml()
+       ซึ่ง escape ค่าที่อ่านกลับจาก dataset ซ้ำอยู่แล้ว (G3) */
+    hits += `<rect class="wthit" data-wt-tip="one" data-wt-name="${escapeHtml('ค้างหน้า ' + name)}"`
+      + ` data-wt-color="${color}" data-wt-unit="ชิ้น" data-wt-v="${v}" data-wt-sub="${escapeHtml(sub)}"`
+      + ` x="${(padL + i * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}"/>`;
+  });
+  wrapEl.innerHTML = `<div class="chart-wrap"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"`
+    + ` role="img" aria-label="${escapeHtml('ยอดค้างหน้าแต่ละขั้นของ ' + po)}">${out}${hits}</svg></div>`;
 }
 
 /* ---------- มุมมองแยกรายขั้น: แท่งนอน มีตัวเลขทุกแท่ง ----------
@@ -4332,6 +4545,13 @@ function renderWipTrend(){
    ⚠️ **ไม่เก็บลง state** เหมือนตัวกรองอื่นของหน้านี้ (E1–E4) · เปิดโปรแกรมใหม่เริ่มที่หุบเสมอ
    (เคยมีตัวแปรฝาแฝดชื่อ anomOpen ของแดชบอร์ด ซึ่งถูกลบไปพร้อมแท็บนั้นเมื่อ 12 พ.ย. 2569) */
 let wtAnomOpen = false;
+/* ใบที่เลือกในส่วน "ใบที่เลยกำหนดส่ง" — sel = o.id (poNo|pn ไม่ใช่ poNo เฉย ๆ · PO เดียวกันคนละ P/N มีได้)
+   gone = เลข PO ของใบที่เพิ่งหลุดจากรายการ · sub = Sub-Name ตอนวาดครั้งก่อน (แยก "คนเปลี่ยนหน่วยเอง"
+   ออกจาก "ข้อมูลเปลี่ยน") · rows = รายการชุดล่าสุด ให้การคลิกกับช่องค้นหาใช้โดยไม่ต้องคิดใหม่
+   html = สตริงของแถวที่เขียนลงจอล่าสุด (ข้ามการเขียนทับเมื่อเหมือนเดิม · null = ต้องเขียนใหม่)
+   ⚠️ **ไม่เก็บลง state** เหมือน wtAnomOpen (E1–E4) · เปิดโปรแกรมใหม่เริ่มที่แถวแรก ช่องค้นหาว่าง
+   ⚠️ คำค้นอ่านจากช่อง #wtLdSearch ตรง ๆ ไม่มีตัวแปรซ้ำ — ช่องอยู่ใน HTML คงที่ จึงรอดการวาดใหม่เอง */
+const wtLd = {sel: null, gone: '', sub: null, rows: [], html: null};
 
 /* ---------- แท็บยอดค้างรายวัน: ผูกปุ่ม ----------
  * ⚠️ ตั้งช่วงวันตั้งต้นลงช่องก่อน แล้วค่อยวาดครั้งแรก — wtReadRange() อ่านจากช่อง
@@ -4384,6 +4604,35 @@ document.getElementById('view-wiptrend').addEventListener('click', e=>{
     const back = document.querySelector(`[data-wt-lg="${key}"][data-proc="${p}"]`);
     if(back) back.focus();
   }
+});
+
+/* ส่วน "ใบที่เลยกำหนดส่ง": มอบหมายที่กรอบ เพราะแถวถูกวาดใหม่ทุกรอบ
+   คลิกแถว = เปลี่ยนแค่กราฟ ไม่วาดรายการใหม่และไม่เลื่อนกรอบ */
+document.getElementById('wtLdRows').addEventListener('click', e=>{
+  const b = e.target.closest('.ldrow');
+  if(!b) return;
+  wtLd.sel = b.dataset.ldKey;
+  wtLd.gone = '';
+  wtLd.html = null;
+  e.currentTarget.querySelectorAll('.ldrow').forEach(x=>x.setAttribute('aria-pressed', String(x === b)));
+  wtLdDetail();
+});
+// ลูกศรขึ้น/ลงย้ายแถวและเลือกไปด้วย — รายการยาวเป็นร้อยแถวไม่ต้อง Tab ทีละแถว
+document.getElementById('wtLdRows').addEventListener('keydown', e=>{
+  if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = [...e.currentTarget.querySelectorAll('.ldrow')], i = rows.indexOf(document.activeElement);
+  if(i < 0) return;
+  e.preventDefault();
+  const nx = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+  nx.focus({preventScroll: true});
+  nx.scrollIntoView({block: 'nearest'});
+  nx.click();
+});
+// รอหยุดพิมพ์ก่อนค่อยกรอง · วาดเฉพาะแถว กราฟไม่เปลี่ยนตามการพิมพ์ (เปลี่ยนเมื่อคลิกแถวเท่านั้น)
+let wtLdTimer = 0;
+document.getElementById('wtLdSearch').addEventListener('input', ()=>{
+  clearTimeout(wtLdTimer);
+  wtLdTimer = setTimeout(wtLdRowsDraw, 250);
 });
 
 ['wtWipFrom', 'wtWipTo'].forEach(id=>
