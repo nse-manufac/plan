@@ -1,12 +1,13 @@
-// เทสส่วนล่างของพาเนลโดนัท "ใบที่เลยกำหนดส่ง" — เจ้าของเคาะผังและข้อตกลง 11 ธ.ค. 2569
+// เทสส่วนล่างของพาเนลโดนัท "ใบที่ยังส่งไม่ครบ" — เจ้าของเคาะผังและข้อตกลง 11 ธ.ค. 2569
 //
-// รายการซ้าย (ทุกใบที่เลยกำหนดส่ง เลื่อนในกรอบ มีช่องค้นหา) · กราฟขวา (ยอดค้างรายขั้นของใบที่เลือก หน่วยชิ้น)
-// แทนกล่อง "ใบที่ล่าช้านานที่สุด" 5 แถวเดิมใต้โดนัท
+// รายการซ้าย (ทุกใบที่ยังส่งไม่ครบ เรียงจาก Aging มากสุด เลื่อนในกรอบ มีช่องค้นหา) ·
+// กราฟขวา (ยอดค้างรายขั้นของใบที่เลือก หน่วยชิ้น) · แทนกล่อง "ใบที่ล่าช้านานที่สุด" 5 แถวเดิมใต้โดนัท
+// 🔒 12 ธ.ค. 2569 เจ้าของเปลี่ยนเกณฑ์จาก "เลยกำหนดส่งแล้ว" เป็น "ทุกใบที่ยังส่งไม่ครบ" และนับวันเป็น Aging
+//    (วันนี้ − วันที่สั่ง) แทนจำนวนวันที่เลยกำหนดส่ง · ชื่อไฟล์เดิมคงไว้ให้ git blame ตามได้
 //
 // ⚠️ ทุกเลข PO / P/N / ยอดในไฟล์นี้เป็นของสมมติ (repo เป็น public)
 // ⚠️ ค่าตั้งต้นของกำหนด: winding 10 · assembly 17 · support ไม่ตั้ง · inspection 24 · shipping 28 วัน
-//    ใบอายุ 15 วัน = ล่าช้า (เลย winding) แต่ยังไม่ถึงกำหนดส่ง → ไม่อยู่ในรายการ
-//    ใบอายุ 30 วัน = เลยกำหนดส่งมา 2 วัน → อยู่ในรายการ
+//    ใช้ตัดสินแค่สีของ Aging บนแถว (= ช่องของวงกลม) ไม่ได้ตัดสินว่าใบไหนอยู่ในรายการแล้ว
 
 const { test, expect } = require('@playwright/test');
 const { readSaved, waitReady } = require('./app-state');
@@ -92,38 +93,66 @@ test('โครงสามส่วน — กล่องใบล่าช้
   expect(winPo, 'กราฟ PO ยังนับทุกใบที่ทำขั้นนั้นไม่เสร็จ').toMatch(/:\s*3\b/);
 });
 
-test('รายการมีเฉพาะใบที่เลยกำหนดส่ง — ใบที่ล่าช้าแต่ยังไม่ถึงกำหนดส่งไม่อยู่ และโดนัทนับเท่าเดิม', async ({ page }) => {
-  /* 🔒 ข้อตกลงของเจ้าของ 11 ธ.ค. 2569 · ช่อง "ล่าช้า" ของโดนัทคงเกณฑ์ A5 เดิม
-     ฉากครบทุกชนิดของใบที่หน้านี้เจอได้ — มีใบเดียวที่ต้องเข้ารายการ */
+test('รายการ = ทุกใบที่ยังส่งไม่ครบ ชุดเดียวกับวงกลม · เรียง Aging มากสุด · ใบที่คิด Aging ไม่ได้อยู่ท้าย', async ({ page }) => {
+  /* 🔒 เจ้าของสั่ง 12 ธ.ค. 2569 — "แสดงทุกใบที่ยังไม่ได้ส่ง โดยเรียงจาก Aging มากไปหาน้อย"
+     ฉากครบทุกชนิดของใบที่หน้านี้เจอได้ · ส่งครบแล้วกับยกเลิกแล้วเท่านั้นที่ไม่อยู่
+     ⚠️ ใบที่ไม่มีวันที่สั่ง / วันที่สั่งผิด ยังค้างส่งจริง จึงต้องอยู่ (ท้ายสุด) — ตัดทิ้งแล้วข้อมูลที่คีย์ผิดหายจากจอ
+     ⚠️ วันที่ 1901 ห้ามคิดเป็น Aging หลายหมื่นวันแล้วขึ้นบนสุด */
   const shipped = order('DONE-1', 100, 40);
   const voided = order('VOID-1', 100, 40, { voided: true });
   await open(page, [
-    order('OVER-1', 100, 30),                       // เลยกำหนดส่ง 2 วัน → อยู่ในรายการ
-    order('LATE-1', 100, 15),                       // ล่าช้า (เลย winding) ยังไม่ถึงกำหนดส่ง
-    order('OK-1', 100, 2),                          // ปกติ
-    shipped,                                         // ส่งครบแล้ว
     order('NODATE-1', 100, 0, { orderDate: '' }),   // ไม่มีวันสั่ง
+    order('OK-1', 100, 2),                          // ยังมีเวลา
+    order('LATE-1', 100, 15),                       // ล่าช้า (เลย winding) ยังไม่ถึงกำหนดส่ง
+    shipped,                                         // ส่งครบแล้ว
     order('BAD-1', 100, 0, { orderDate: '1901-01-01' }), // วันสั่งเป็นไปไม่ได้
+    order('OVER-1', 100, 30),                       // เลยกำหนดส่งแล้ว
     voided                                           // ใบที่ยกเลิกแล้ว
   ], [rec(shipped, 'shipping', 100)]);
 
-  expect(await rowPos(page)).toEqual(['OVER-1']);
-  expect(await lateCount(page), 'ช่องล่าช้านับทั้งใบที่เลยกำหนดส่งและใบที่ยังไม่ถึง').toBe(2);
-  await expect(page.locator('#wtLdCount')).toContainText('1 ใบ');
-  await expect(page.locator('#wtLdCount')).toContainText('อีก 1 ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง');
+  expect(await rowPos(page)).toEqual(['OVER-1', 'LATE-1', 'OK-1', 'BAD-1', 'NODATE-1']);
+  const dd = await page.$$eval('#wtLdRows .ldrow .dd', els => els.map(e => e.textContent));
+  expect(dd).toEqual(['Aging 30 วัน', 'Aging 15 วัน', 'Aging 2 วัน', 'วันที่สั่งผิด', 'ไม่มีวันที่สั่ง']);
+  await expect(page.locator('#wtDueList .wtnote'), 'จำนวนแถวต้องเท่าเลขกลางวง').toContainText('รวม 5 ใบ');
+  await expect(page.locator('#wtLdCount')).toHaveText('5 ใบ · เรียงจาก Aging มากสุด');
+  expect(await lateCount(page), 'ช่องล่าช้าของโดนัทคงเกณฑ์ A5 เดิม').toBe(2);
 });
 
-test('A4 — ยังไม่ตั้งกำหนดส่ง (null) ต้องไม่มีใบไหนในรายการ และหัวยังบอกจำนวนในช่องล่าช้า', async ({ page }) => {
-  /* ⚠️ A4 ห้ามเดาเป็น 0 — กำหนดส่งที่ไม่มีคือ "ตัดสินไม่ได้" ไม่ใช่ "เลยแล้ว"
-     ใบอายุ 60 วันยังล่าช้าตามขั้นอื่น (โดนัทนับ) แต่ไม่มีทางรู้ว่าเลยกำหนดส่งไหม */
+test('ไม่ได้ตั้งกำหนดส่ง (A4) ใบก็ยังอยู่ในรายการ — Aging ไม่ขึ้นกับกำหนดวัน', async ({ page }) => {
+  /* เกณฑ์เดิม (เลยกำหนดส่ง) ทำให้กำหนดส่ง null = ไม่มีใบไหนเข้ารายการ · เกณฑ์ใหม่ไม่ได้ใช้กำหนดวันเลย
+     ⚠️ A4 ยังคุมอยู่ที่สี — ไม่มีกำหนดส่งต้องไม่เดาเป็น 0 แล้วทาแดงทุกแถว */
   await open(page, [order('A4-1', 100, 60), order('A4-2', 100, 15)], [], null,
     Object.assign({}, OFFSETS, { shipping: null }));
 
-  await expect(page.locator('#wtLdRows .ldrow')).toHaveCount(0);
-  expect(await lateCount(page)).toBe(2);
-  const head = await page.locator('#wtLdCount').textContent();
-  expect(head).toContain('ไม่มีใบที่เลยกำหนดส่ง');
-  expect(head).toContain('2 ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง');
+  expect(await rowPos(page)).toEqual(['A4-1', 'A4-2']);
+  expect(await page.$$eval('#wtLdRows .ldrow .dd', els => els.map(e => e.textContent)))
+    .toEqual(['Aging 60 วัน', 'Aging 15 วัน']);
+});
+
+test('สีของ Aging = สีของช่องในวงกลมที่ใบนั้นถูกนับ — แถวแดงเท่าช่อง "ล่าช้า" พอดี', async ({ page }) => {
+  /* ⚠️ ไม่ได้ตั้งเกณฑ์สีใหม่ — มาจาก computeStatus() ตัวเดียวกับวงกลม (A4 · A5)
+     SOON-1: อายุ 25 ทำ winding · assembly · inspection ครบแล้ว เหลือส่งของ (กำหนด 28 เหลือ 3 วัน) = ใกล้ครบกำหนด
+     ⚠️ ต้องมีครบสามสีจริง ไม่งั้นการสลับคลาสบางคู่จะไม่ถูกจับ */
+  const soon = order('SOON-1', 100, 25);
+  await open(page, [order('RED-1', 100, 30), soon, order('RED-2', 100, 15), order('FINE-1', 100, 2),
+    order('NODATE-1', 100, 0, { orderDate: '' })],
+  [rec(soon, 'winding', 100), rec(soon, 'assembly', 100), rec(soon, 'inspection', 100)]);
+
+  const got = await page.$$eval('#wtLdRows .ldrow', els => els.map(e => {
+    const d = e.querySelector('.dd');
+    return [e.querySelector('.po').textContent, [...d.classList].find(c => c.startsWith('st-')), getComputedStyle(d).color];
+  }));
+  expect(got.map(x => x.slice(0, 2))).toEqual([
+    ['RED-1', 'st-late'], ['SOON-1', 'st-soon'], ['RED-2', 'st-late'], ['FINE-1', 'st-ok'], ['NODATE-1', 'st-unk']]);
+  const col = await page.evaluate(() => {
+    const v = n => { const s = document.createElement('span'); s.style.color = `var(${n})`; document.body.append(s);
+      const c = getComputedStyle(s).color; s.remove(); return c; };
+    return { red: v('--red'), amber: v('--amber'), text: v('--text') };
+  });
+  expect(got[0][2]).toBe(col.red);
+  expect(got[1][2]).toBe(col.amber);
+  expect(got[3][2], 'ยังมีเวลา = สีตัวหนังสือปกติ ไม่ทาเขียว').toBe(col.text);
+  expect(got.filter(x => x[1] === 'st-late').length, 'แถวแดงต้องเท่าเลขช่อง "ล่าช้า"').toBe(await lateCount(page));
 });
 
 test('ทุกใบขึ้นครบ ไม่ตัดที่ห้า — 12 ใบได้ 12 แถว และไม่มีคำว่า "แสดง … จาก"', async ({ page }) => {
@@ -134,7 +163,7 @@ test('ทุกใบขึ้นครบ ไม่ตัดที่ห้า 
   expect(await page.locator('.ldsec').textContent()).not.toMatch(/แสดง\s*[\d,]+\s*จาก/);
 });
 
-test('เรียงจากเลยกำหนดส่งนานสุด แล้ว PO แล้ว P/N — PO เดียวกันคนละ P/N เลยเท่ากัน', async ({ page }) => {
+test('เรียงจาก Aging มากสุด แล้ว PO แล้ว P/N — PO เดียวกันคนละ P/N Aging เท่ากัน', async ({ page }) => {
   /* ⚠️ ใส่ลงสถานะสลับลำดับโดยเจตนา · ใบหนึ่งมี poNo เป็น **number จริง** (ค่าที่ซิงค์มาเป็นได้)
      ถ้าตัวเรียงเรียก localeCompare ตรง ๆ จะ throw กลางการวาด แล้วทั้งส่วนไม่ขึ้นเลย */
   await open(page, [
@@ -149,15 +178,20 @@ test('เรียงจากเลยกำหนดส่งนานสุ�
   expect(got).toEqual(['ZZ-1|' + PN, '300|' + PN, 'AA-9|' + PN, 'SAME-1|PN-A', 'SAME-1|PN-B']);
 });
 
-test('จำนวนวันนับจากกำหนดส่ง — อายุ 30 วันได้ "เลยกำหนดส่ง 2 วัน" ไม่มีศูนย์ไม่มีติดลบ', async ({ page }) => {
-  // ⚠️ อ่านเฉพาะ .dd — รหัส PO มีขีดอยู่ในตัว regex หาเลขติดลบจะแดงจากรหัส PO เอง
-  await open(page, [order('DD-1', 100, 30), order('DD-2', 100, 29)]);
+test('Aging บนแถว = วันนี้ลบวันที่สั่ง เลขเดียวกับ agingCell() ของหน้าคีย์ยอด — ใบที่เพิ่งสั่งวันนี้ได้ 0', async ({ page }) => {
+  /* ⚠️ อ่านเฉพาะ .dd — รหัส PO มีขีดอยู่ในตัว
+     ⚠️ เทียบกับ agingCell() ตัวจริงที่สองหน้าอื่นใช้ ไม่ใช่เลขที่เขียนไว้ในเทสอย่างเดียว
+        เขียนสูตรอายุงานชุดที่สองไว้ในรายการนี้แล้วคิดคนละฐาน ข้อนี้แดง */
+  const os = [order('DD-1', 100, 30), order('DD-2', 100, 29), order('DD-3', 100, 0)];
+  await open(page, os);
   const dd = await page.$$eval('#wtLdRows .ldrow .dd', els => els.map(e => e.textContent));
-  expect(dd).toEqual(['เลยกำหนดส่ง 2 วัน', 'เลยกำหนดส่ง 1 วัน']);
-  for (const t of dd) {
-    expect(t).not.toMatch(/-\s*\d/);
-    expect(t).not.toMatch(/\b0 วัน/);
-  }
+  expect(dd).toEqual(['Aging 30 วัน', 'Aging 29 วัน', 'Aging 0 วัน']);
+  const ref = await page.evaluate(ids => ids.map(id => {
+    const o = state.orders.find(x => x.id === id), d = document.createElement('div');
+    d.innerHTML = agingCell(o.orderDate, todayISO(), 'ok', 'winding');
+    return 'Aging ' + d.textContent + ' วัน';
+  }), os.map(o => o.id));
+  expect(dd).toEqual(ref);
 });
 
 test('กรอบรายการเลื่อนได้ — 60 ใบ แถวสุดท้ายเลื่อนถึงได้ และหน้าไม่ยาวตามจำนวนใบ', async ({ page }) => {
@@ -301,7 +335,7 @@ test('ผลรวมรายใบของทุกใบ เท่าค่�
      ข้อนี้จะแดงทันทีที่สองชุดต่างกัน · ⚠️ ฉากนี้ไม่มียอดลงวันหน้า (ซึ่งตั้งใจให้ต่างกัน · ข้อถัดไป)
      🚨 ต้องอ่าน **แท่งจริงบนจอ** ของทุกแถวมาบวกกัน ห้ามประกอบยอดเองจาก wipFlowAdd() ในเทส
         ฉบับแรกประกอบเอง จึงเขียวต่อไปแม้กราฟรายใบสลับค่าระหว่างขั้น (codex ตรวจ PR #150 ข้อ 7)
-     ⚠️ ทุกใบที่ยังไม่ส่งครบต้องเลยกำหนดส่ง (อายุ 40) ไม่งั้นมีใบที่กราฟรายวันนับแต่รายการไม่มี
+     ⚠️ ตั้งแต่ 12 ธ.ค. 2569 รายการคือทุกใบที่ยังส่งไม่ครบ ผลรวมจึงเทียบได้ทุกฉาก (อายุ 40 เป็นของเดิม ไม่จำเป็นแล้ว)
      ⚠️ ผลรวมทุกขั้นต้องคนละเลขกันโดยเจตนา — ขั้นที่ค่าเท่ากัน สลับกันแล้วผลไม่เปลี่ยน
         (ฉบับก่อน Support กับ Inspection ค้าง 150 เท่ากัน จึงจับการสลับคู่นั้นไม่ได้ · codex รอบสอง) */
   const a = order('SM-1', 1000, 40), done = order('SM-2', 500, 40), b = order('SM-3', 800, 40);
@@ -418,15 +452,14 @@ test('สเกลเท่ายอดสั่ง — เส้นประบ
 });
 
 test('ยอดสั่งอ่านเป็นเลขไม่ได้ ต้องไม่มี NaN — หัว "ยอดสั่ง —" และข้อความแทนกราฟ', async ({ page }) => {
-  /* ⚠️ ใบยอดสั่ง '1,234' (สตริงมีลูกคิดจากการซิงค์) ไม่เคยเข้าช่อง "ล่าช้า" เลย —
-     computeStatus เทียบ `cum < orderQty` ซึ่งได้ false เสมอกับค่าที่อ่านเป็นเลขไม่ได้ (ของเดิม)
-     มันจึงไม่มีทางเข้ารายการผ่านเส้นทางปกติ · ข้อนี้ยืนยันสองชั้น:
+  /* ⚠️ ใบยอดสั่ง '1,234' (สตริงมีลูกคิดจากการซิงค์) ไม่ถูกนับว่าส่งครบ (เทียบกับ NaN ได้ false เสมอ · ของเดิม)
+     ตั้งแต่ 12 ธ.ค. 2569 มันจึงอยู่ในรายการ (ทุกใบที่ยังส่งไม่ครบ) และถูกเลือกได้จริง · ข้อนี้ยืนยันสองชั้น:
      1. ใบแบบนี้ไม่ทำให้ส่วนนี้มี NaN  2. ด่านในตัววาด (q ≤ 0) ทำงานจริงถ้าวันหนึ่งมีแถวแบบนี้มาถึง */
   await open(page, [order('NQ-1', '1,234', 40), order('NQ-2', 100, 35)]);
   expect(await page.locator('.ldsec').textContent()).not.toContain('NaN');
 
-  await page.evaluate(() => wtRenderLd('', 1, [{ o: { id: 'NQ-9|1', poNo: 'NQ-9', pn: '1', subName: 'TUE-U', orderQty: '1,234' },
-    c: emptyCum(), q: 0, wip: MAIN_PROCESSES.map(() => 0), days: 3, tot: 0, at: null }]));
+  await page.evaluate(() => wtRenderLd('', [{ o: { id: 'NQ-9|1', poNo: 'NQ-9', pn: '1', subName: 'TUE-U', orderQty: '1,234' },
+    c: emptyCum(), q: 0, wip: MAIN_PROCESSES.map(() => 0), st: 'late', aging: 40, tot: 0, at: null }]));
   const hd = (await page.locator('#wtLdHd').textContent()).replace(/\s+/g, ' ');
   expect(hd).toContain('ยอดสั่ง —');
   await expect(page.locator('#wtLdSvg .ldempty')).toHaveText('ใบนี้ไม่มียอดสั่ง จึงวาดกราฟไม่ได้');
@@ -497,7 +530,7 @@ test('โฟกัสบนแถวไม่ตกไป BODY หลังว�
   /* 🚨 ข้อมูลต้องเปลี่ยนจน "แถวที่โฟกัสอยู่ถูกย้ายที่" — ทางเดียวที่เบราว์เซอร์ปลดโฟกัสเอง
      วาดใหม่ด้วยข้อมูลเดิม แถวไม่ถูกแตะเลย (wtLdRowsDraw ข้ามเมื่อเหมือนเดิม) ข้อนี้จึงเขียวแม้ถอดโค้ดคืนโฟกัสทิ้ง
      (codex ตรวจ PR #150 ข้อ 7) · และตั้งแต่แถวถูกแก้ในที่ (Tess #150) ข้อมูลที่เปลี่ยนเฉย ๆ ก็ไม่ทำให้โฟกัสหลุดแล้ว
-     → ทำให้ใบที่โฟกัสอยู่กลายเป็นใบที่เลยกำหนดส่งนานสุด มันจึงถูกย้ายไปบนสุดของรายการ
+     → ทำให้ใบที่โฟกัสอยู่กลายเป็นใบที่ Aging มากสุด มันจึงถูกย้ายไปบนสุดของรายการ
      ⚠️ วัดว่าเบราว์เซอร์ปลดโฟกัสจริงตอนย้าย (เรียกตัวย้ายเองโดยไม่ผ่านแอป) ไม่งั้นข้อนี้ไม่ได้ตรวจการคืนโฟกัส */
   const blurs = await page.evaluate(k => {
     // ทดลองกับแถวท้ายสุด (ไม่ใช่แถวที่จะทดสอบ) แล้วคืนที่เดิม — แถวที่ทดสอบต้องยังอยู่ที่เดิมให้แอปเป็นคนย้าย
@@ -587,10 +620,12 @@ test('แถวสูงไม่เท่าค่าเดา (ฟอนต์
   }
 });
 
-test('ใบล่าช้าทุกใบเลยกำหนดส่งแล้ว — หัวส่วนไม่ขึ้น "อีก 0 ใบ"', async ({ page }) => {
-  await open(page, [order('Z0-1', 100, 30), order('Z0-2', 100, 40)]);
-  expect(await lateCount(page)).toBe(2);
-  await expect(page.locator('#wtLdCount')).toHaveText('2 ใบ · เรียงจากเลยกำหนดส่งนานสุด');
+test('หัวส่วนไม่พูดถึงช่อง "ล่าช้า" อีก — รายการไม่ได้ตามช่องนั้นแล้ว (12 ธ.ค. 2569)', async ({ page }) => {
+  /* ประโยค "อีก N ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง" มีไว้ตอนรายการเป็นส่วนหนึ่งของช่องนั้น
+     ค้างไว้แล้วจะอ่านเป็นส่วนต่างที่ไม่มีอยู่จริง (ใบ 2 วันอยู่ในรายการแต่ไม่อยู่ในช่องล่าช้า) */
+  await open(page, [order('Z0-1', 100, 30), order('Z0-2', 100, 15), order('Z0-3', 100, 2)]);
+  await expect(page.locator('#wtLdCount')).toHaveText('3 ใบ · เรียงจาก Aging มากสุด');
+  expect(await page.locator('.ldsec').innerText()).not.toContain('ล่าช้า”');
 });
 
 test('คำค้นยังอยู่หลังวาดใหม่ และรายการยังกรองตามคำค้น', async ({ page }) => {
@@ -624,15 +659,25 @@ test('ใบที่เลือกเพิ่งคีย์ส่งคร�
   await expect(page.locator('#wtLdGone')).toHaveText('');
 });
 
-test('ไม่มีใบที่เลยกำหนดส่ง — บรรทัดเดียว ซ่อนช่องค้นหาและกราฟ · กรองหน่วยแล้วบอกชื่อหน่วย', async ({ page }) => {
-  await open(page, [order('NO-1', 100, 15), order('NO-2', 100, 2, { subName: 'TUE-H' })]);
-  await expect(page.locator('#wtLdCount')).toHaveText('ไม่มีใบที่เลยกำหนดส่ง · 1 ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง');
+test('ไม่มีใบที่ยังส่งไม่ครบ — บรรทัดเดียว ซ่อนช่องค้นหาและกราฟ · กรองหน่วยแล้วบอกชื่อหน่วย', async ({ page }) => {
+  const h = order('NO-2', 100, 40, { subName: 'TUE-H' });
+  await open(page, [order('NO-1', 100, 15), h], [rec(h, 'shipping', 100)]);
+  await page.selectOption('#wtSubFilter', 'TUE-H');
+  await page.waitForTimeout(200);
+  await expect(page.locator('#wtLdCount')).toHaveText('ไม่มีใบที่ยังส่งไม่ครบใน TUE-H');
   await expect(page.locator('#wtLdSearch')).toBeHidden();
   await expect(page.locator('#wtLdSvg')).toBeHidden();
 
-  await page.selectOption('#wtSubFilter', 'TUE-H');
+  await page.selectOption('#wtSubFilter', '');
   await page.waitForTimeout(200);
-  await expect(page.locator('#wtLdCount'), 'ไม่มีใบล่าช้าเลย ต้องไม่ต่อท้ายด้วย "0 ใบ…"').toHaveText('ไม่มีใบที่เลยกำหนดส่งใน TUE-H');
+  await expect(page.locator('#wtLdRows .ldrow')).toHaveCount(1);
+  await page.evaluate(() => {
+    state.records.push({ id: 'rx', orderId: 'NO-1|9000000002', process: 'shipping', qty: 100,
+      date: todayISO(), note: '', voided: false });
+    renderWipTrend();
+  });
+  await expect(page.locator('#wtLdCount')).toHaveText('ไม่มีใบที่ยังส่งไม่ครบ');
+  await expect(page.locator('#wtLdSearch')).toBeHidden();
 });
 
 test('กล่องพับของส่วนล่างกางค้างไว้ แล้ววาดใหม่ต้องไม่หุบ', async ({ page }) => {

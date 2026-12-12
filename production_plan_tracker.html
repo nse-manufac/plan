@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-11.1">
+<meta name="app-version" content="2026-12-12.1">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -343,7 +343,7 @@
   .wtdr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .wtdr .qt{font-weight:700;text-align:right;}
   .wtdr .pc{color:var(--text-dim);text-align:right;min-width:42px;}
-  /* ---------- ส่วนล่าง "ใบที่เลยกำหนดส่ง" (เจ้าของเคาะ 11 ธ.ค. 2569 · ลอกจาก mock ที่ตรวจผ่าน) ----------
+  /* ---------- ส่วนล่าง "ใบที่ยังส่งไม่ครบ" (เจ้าของเคาะผัง 11 ธ.ค. 2569 · เกณฑ์ทุกใบเรียงตาม Aging 12 ธ.ค. 2569) ----------
      อยู่ในพาเนลเดียวกับกราฟคู่บน · รายการซ้าย กราฟของใบที่เลือกขวา
      ⚠️ จุดซ้อนเป็นของตัวเอง (@container ที่ส่วนล่างกว้าง < 680px) ไม่ใช่ 900 ของ .wtpair —
         จอหน้างาน 1024 ซูม 125% (= 819px) ต้องยังเป็นสองคอลัมน์ · ต้องการ Chrome 105+
@@ -378,7 +378,11 @@
   .ldrow .po{font-weight:700;white-space:nowrap;}
   /* บรรทัดบน: จำนวนวันห้ามถูกตัด ไม่พอที่ให้ตกลงบรรทัดของตัวเอง (flex-wrap) */
   .ldrow .l1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 10px;}
-  .ldrow .dd{font-weight:700;color:var(--red);white-space:nowrap;margin-left:auto;}
+  /* สีของ Aging = สีของช่องในวงกลมที่ใบนั้นถูกนับ (wtLdSt() · 12 ธ.ค. 2569) · ยังมีเวลา = สีตัวหนังสือปกติ */
+  .ldrow .dd{font-weight:700;color:var(--text);white-space:nowrap;margin-left:auto;}
+  .ldrow .dd.st-late{color:var(--red);}
+  .ldrow .dd.st-soon{color:var(--amber);}
+  .ldrow .dd.st-unk{color:var(--text-dim);font-weight:600;}
   /* บรรทัดล่าง: ซ้าย (P/N · หน่วย) ยอมถูกตัดด้วย … · ขวา (ค้างที่ · ค้างรวม) ห้ามถูกตัด */
   .ldrow .l2{display:flex;gap:10px;min-width:0;color:var(--text-dim);margin-top:2px;}
   .ldrow .wh{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -923,12 +927,12 @@
          🚨 หัว · ช่องค้นหา · กล่องพับ อยู่ใน HTML คงที่ ห้ามให้สคริปต์วาดใหม่ — รอบซิงค์วาดหน้านี้ใหม่บ่อย
             กล่องที่คนเพิ่งกางจะหุบ และคำค้นที่พิมพ์ไว้จะหาย (G2) · สคริปต์วาดเฉพาะแถว หัวกราฟ และกราฟ -->
     <div class="ldsec">
-      <div class="ldhead"><h3>ใบที่เลยกำหนดส่ง</h3><span class="cnt" id="wtLdCount"></span></div>
+      <div class="ldhead"><h3>ใบที่ยังส่งไม่ครบ</h3><span class="cnt" id="wtLdCount"></span></div>
       <details class="wtexp"><summary>เกณฑ์ของรายการ · กราฟของใบที่เลือก</summary>
-      <div class="desc">รายการนี้มีเฉพาะใบที่<b>เลยกำหนดส่งแล้วแต่ยังส่งไม่ครบ</b> ·
-        ใบที่เลยกำหนดของขั้นอื่นแต่ยังไม่ถึงกำหนดส่ง <b>ไม่อยู่ในรายการนี้</b> แต่ยังนับอยู่ในช่อง “ล่าช้า” ของวงกลม
-        เลขสองที่จึงไม่เท่ากันได้ และรายการนี้ไม่มีทางมากกว่าช่องนั้น ·
-        จำนวนวันนับจากกำหนดส่ง และใช้เรียงรายการนี้ ·
+      <div class="desc">รายการนี้มี<b>ทุกใบที่ยังส่งไม่ครบ</b> — ชุดเดียวกับวงกลมข้างบน จำนวนใบจึงเท่าเลขกลางวง ·
+        <b>Aging</b> คือจำนวนวันนับจากวันที่สั่งถึงวันนี้ (เลขเดียวกับช่อง Aging ของหน้าคีย์ยอด) ·
+        เรียงจาก Aging มากสุดลงมา · ใบที่ไม่มีวันที่สั่งหรือวันที่สั่งผิดอยู่ท้ายรายการ ·
+        สีของ Aging ตรงกับสีของช่องในวงกลมที่ใบนั้นถูกนับ (แดง = ล่าช้า · ส้ม = ใกล้ครบกำหนด · สีปกติ = ยังมีเวลา) ·
         “ค้างที่” คือขั้นแรกในสายที่ยอดยังไม่ถึงยอดสั่ง<br>
         <b>กราฟของใบที่เลือก</b> คือของที่ค้างอยู่หน้าแต่ละขั้น ณ ตอนนี้ · หน่วยเป็นชิ้น ·
         คิดแบบเดียวกับกราฟยอดค้างรายวัน (ขั้นก่อนหน้า ลบ ขั้นนี้) · เฉพาะขั้นในสาย ·
@@ -937,7 +941,7 @@
       </details>
       <div class="ldgrid" id="wtLdGrid">
         <div class="ldlist">
-          <input type="search" id="wtLdSearch" placeholder="ค้นหา PO หรือ P/N" aria-label="ค้นหาใบที่เลยกำหนดส่งด้วยเลข PO หรือ P/N" autocomplete="off">
+          <input type="search" id="wtLdSearch" placeholder="ค้นหา PO หรือ P/N" aria-label="ค้นหาใบที่ยังส่งไม่ครบด้วยเลข PO หรือ P/N" autocomplete="off">
           <div class="ldfound" id="wtLdFound"></div>
           <div class="ldrows" id="wtLdRows"></div>
         </div>
@@ -1190,7 +1194,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-11.1"></script>
-<script src="app.js?v=2026-12-11.1"></script>
+<script src="core/dates.js?v=2026-12-12.1"></script>
+<script src="app.js?v=2026-12-12.1"></script>
 </body>
 </html>
