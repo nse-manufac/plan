@@ -891,6 +891,30 @@ test('ข้อความเตือนใต้ช่องของแถ�
   expect(await inView(boxOf(page, target)), 'เลื่อนแล้วช่องต้องยังเห็นอยู่').toBe(true);
 });
 
+test('ตารางแถวเดียว (ทั้งหน้าเป็นตัวเลื่อน) — ข้อความเตือนต้องเห็นครบในการวาดรอบเดียว', async ({ page }) => {
+  /* ผู้ตรวจ #151: กรอบตารางไม่เลื่อน ทั้งหน้าเลื่อนแทน หัวตาราง (sticky ในกรอบ) ไม่ได้ค้างบังแถว
+   * แต่ขอบบนยังวัดที่ th → ระยะเลื่อนถูกคาปไว้ไม่กี่พิกเซล บรรทัดที่สองของข้อความตกขอบจอ */
+  await page.setViewportSize({ width: 819, height: 700 });
+  await open(page, [rec({ voided: true })]);
+  // จอ 819 คอลัมน์หมายเหตุอยู่ขวาสุด คนต้องเลื่อนข้างไปหาเอง · แล้วตั้งความสูงจอให้ขอบล่างของช่องชิดขอบจอ
+  // (ตัวหนังสือแต่ละเครื่องตัดบรรทัดไม่เท่ากัน ความสูงตายตัวจึงไม่ได้ฉากเดียวกันทุกเครื่อง)
+  const fieldBottom = await boxOf(page, OID).evaluate(el => {
+    el.closest('.table-wrap').scrollLeft = 1e4;
+    return el.getBoundingClientRect().bottom;
+  });
+  await page.setViewportSize({ width: 819, height: Math.ceil(fieldBottom) + 3 });
+  expect(await page.evaluate(() => { const w = document.querySelector('#entryTable').closest('.table-wrap');
+    return w.scrollHeight > w.clientHeight; }), 'ฉาก: กรอบตารางต้องไม่เลื่อนเอง').toBe(false);
+  expect(await inView(boxOf(page, OID)), 'ฉาก: ช่องต้องยังเห็นทั้งช่อง').toBe(true);
+  await boxOf(page, OID).focus();
+  await boxOf(page, OID).selectOption('เครื่องเสีย');
+  await page.waitForTimeout(250);
+  await expect(noteMsgOf(page)).toHaveText(VOIDED_MSG);
+  expect(await noteMsgOf(page).evaluate(m => m.getBoundingClientRect().bottom <= innerHeight + 1),
+    'ข้อความต้องอยู่ในจอทั้งข้อความ').toBe(true);
+  expect(await inView(boxOf(page, OID)), 'เลื่อนแล้วช่องต้องยังเห็นอยู่').toBe(true);
+});
+
 test('แถวที่โฟกัสยังอยู่ในกรอบ — รอบซิงค์วาดใหม่แล้วห้ามเลื่อนจอ', async ({ page }) => {
   /* กฎเดิม (บทเรียนหน้า FG): คืนโฟกัสต้องไม่ทำให้จอเด้ง · วัดทั้งกรอบเลื่อนของตารางและของหน้า */
   await page.setViewportSize({ width: 1024, height: 700 });

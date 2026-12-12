@@ -2625,13 +2625,16 @@ function renderEntryTable(){
       el.focus({preventScroll:true});
       /* ⚠️ แต่ถ้าแถวหลุดกรอบที่มองเห็น (เช่น "ซ่อนที่เสร็จ" ซ่อนใบข้างบนไปหลายใบ) ต้องเลื่อนมาให้เห็น
        *    ไม่งั้นลูกศรถัดไปบันทึกลงใบที่คนมองไม่เห็น (ผลตรวจ codex) · ยังอยู่ในกรอบ = ห้ามเลื่อน
-       *    ขอบบนนับใต้ `th` ที่ติดอยู่ (sticky อยู่ที่ th ไม่ใช่ thead) · ขอบล่างรวมข้อความเตือนใต้ช่องด้วย */
-      const r = el.getBoundingClientRect(), wrap = el.closest('.table-wrap'), th = tbl.querySelector('th');
+       *    ขอบล่างรวมข้อความเตือนใต้ช่องด้วย · ขอบบน: กรอบตารางเลื่อน → ใต้ `th` (sticky อยู่ที่ th ไม่ใช่ thead)
+       *    ทั้งหน้าเลื่อน → ใต้แถบแท็บ (th ติดอยู่กับกรอบ ไม่ได้บังแถวบนจอ · ผู้ตรวจ #151) */
+      const r = el.getBoundingClientRect(), wrap = el.closest('.table-wrap');
+      const sc = wrap && wrap.scrollHeight > wrap.clientHeight ? wrap : document.scrollingElement;
+      const cap = sc === wrap ? tbl.querySelector('th') : document.querySelector('nav.tabs');
       const msg = el.closest('td').querySelector('.note-msg'), rb = (msg || el).getBoundingClientRect().bottom;
-      const top = Math.max(th ? th.getBoundingClientRect().bottom : 0, 0);
+      const top = Math.max(cap ? cap.getBoundingClientRect().bottom : 0, 0);
       const bottom = Math.min(wrap ? wrap.getBoundingClientRect().bottom : innerHeight, innerHeight);
       const d = r.top < top ? r.top - top : rb > bottom ? Math.min(rb - bottom, r.top - top) : 0;
-      if(d) (wrap && wrap.scrollHeight > wrap.clientHeight ? wrap : document.scrollingElement).scrollBy(0, d);
+      if(d) sc.scrollBy(0, d);
     }
   }
 
