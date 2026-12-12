@@ -4146,8 +4146,12 @@ function wtRenderLd(sub, nLate, rows){
     return;
   }
   grid.style.display = '';
-  cnt.textContent = `${numFmt(rows.length)} ใบ · เรียงจากเลยกำหนดส่งนานสุด · `
-    + `อีก ${numFmt(nLate - rows.length)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง`;
+  /* ⚠️ ส่วนที่บอก "อีก N ใบ" ขึ้นเฉพาะเมื่อ N > 0 — วันที่ใบล่าช้าทุกใบเลยกำหนดส่งแล้ว
+     "อีก 0 ใบ…ยังไม่ถึงกำหนดส่ง" จริงแต่อ่านแปลก (Tess ตรวจ #150 · เจ้าของเลือกแก้ 12 ธ.ค. 2569)
+     สองเลขยังต่อกันได้ เพราะจำนวนแถวเท่าเลขช่อง "ล่าช้า" พอดีในวันนั้น */
+  const rest = nLate - rows.length;
+  cnt.textContent = `${numFmt(rows.length)} ใบ · เรียงจากเลยกำหนดส่งนานสุด`
+    + (rest > 0 ? ` · อีก ${numFmt(rest)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง` : '');
   if(!rows.some(r=>String(r.o.id) === wtLd.sel)){
     /* ใบที่เลือกหลุดเพราะข้อมูลเปลี่ยน (คีย์ส่งครบ · ยกเลิก · ซิงค์มา) → เลือกแถวแรก และบอก ห้ามสลับเงียบ ๆ
        หลุดเพราะคนเปลี่ยน Sub-Name เอง → เลือกแถวแรกเงียบ ๆ (ตาม mock ที่เจ้าของตรวจผ่าน) */
@@ -4169,7 +4173,7 @@ function wtLdRowsDraw(){
   const shown = q ? rows.filter(r=>low(r.o.poNo).includes(q) || low(r.o.pn).includes(q)) : rows;
   document.getElementById('wtLdFound').textContent = !q ? ''
     : shown.length ? `พบ ${numFmt(shown.length)} จาก ${numFmt(rows.length)} ใบ` : `ไม่พบใบที่ตรงกับ “${raw}”`;
-  const html = shown.map(r=>{
+  const items = shown.map(r=>{
     const o = r.o;
     const pn = o.pn == null || o.pn === '' ? '—' : String(o.pn);
     // เลือก Sub-Name อยู่แล้วไม่ต้องซ้ำชื่อหน่วยทุกแถว
@@ -4177,26 +4181,52 @@ function wtLdRowsDraw(){
     const atName = r.at ? ((PROCESS_BY_ID[r.at] || {}).short || r.at) : '—';
     const tot = `ค้างที่ ${atName} · ค้างรวม ${numFmt(r.tot)}`;
     /* บรรทัดล่าง: ซ้ายยอมถูกตัดด้วย … ขวา (ค้างที่ · ค้างรวม) ไม่ถูกตัด · title เก็บทั้งบรรทัดไว้
-       ⚠️ ทุกค่าที่ลง innerHTML ผ่าน escapeHtml() รวม title และ data-ld-key (G3) */
-    return `<button type="button" class="ldrow" data-ld-key="${escapeHtml(o.id)}" aria-pressed="${String(o.id) === wtLd.sel}">`
-      + `<span class="l1"><span class="po">${escapeHtml(o.poNo)}</span>`
+       ⚠️ ทุกค่าที่ลง innerHTML ผ่าน escapeHtml() (G3) · key ไปทาง dataset ซึ่งไม่ตีความ HTML */
+    const inner = `<span class="l1"><span class="po">${escapeHtml(o.poNo)}</span>`
       + `<span class="dd">เลยกำหนดส่ง ${numFmt(r.days)} วัน</span></span>`
       + `<span class="l2" title="${escapeHtml(who + ' · ' + tot)}"><span class="wh">${escapeHtml(who)}</span>`
-      + `<span class="tot">${escapeHtml(tot)}</span></span></button>`;
-  }).join('');
-  /* รอบซิงค์ส่วนใหญ่ข้อมูลไม่เปลี่ยน → แถวเหมือนเดิมทุกตัวอักษร ไม่ต้องเขียนทับ
-     ประหยัดการจัดหน้า 700 แถวทุก 20 วิ และแถว/โฟกัส/ตำแหน่งเลื่อนอยู่ที่เดิมเองโดยไม่ต้องคืน
+      + `<span class="tot">${escapeHtml(tot)}</span></span>`;
+    return { key: String(o.id), inner, pressed: String(String(o.id) === wtLd.sel) };
+  });
+  const sig = items.map(x=>x.key + '' + x.pressed + '' + x.inner).join('');
+  /* รอบซิงค์ส่วนใหญ่ข้อมูลไม่เปลี่ยน → แถวเหมือนเดิมทุกตัวอักษร ไม่ต้องแตะ
+     ประหยัดการจัดหน้า 700 แถวทุก 20 วิ
      ⚠️ ตัวจับคลิกแถวแก้ aria-pressed ตรง ๆ จึงล้าง wtLd.html ทุกครั้ง — ไม่งั้นค่าที่จำไว้ไม่ตรงกับจอ */
-  if(html === wtLd.html) return;
-  // จำก่อนเขียนทับ — ไม่งั้นรอบซิงค์เด้งกรอบกลับขึ้นบนสุด และโฟกัสตกไป BODY (G2)
-  const keepTop = box.scrollTop;
+  if(sig === wtLd.html) return;
+  wtLd.html = sig;
+  /* 🚨 แก้แถวเดิม "ในที่" ห้ามเขียนทับทั้งกรอบด้วย innerHTML — แถวใช้ content-visibility:auto
+     แถวที่สร้างใหม่และยังไม่ถูกวาดสูงเท่าค่าเดา (contain-intrinsic-size 34px) ส่วนแถวเดิมจำความสูงจริงไว้
+     ความสูงจริงขึ้นกับฟอนต์ของเครื่อง (เครื่องผู้เขียน 47 = พอดีค่าเดา · เครื่องของ Tess 55)
+     เขียนทับทั้งกรอบเมื่อไหร่ แถวเหนือกรอบหดเป็นค่าเดาทั้งแถบ แล้วตำแหน่งเลื่อนชี้ไปคนละแถว
+     (Tess ตรวจ #150 วัดได้เด้ง 8px ทุกรอบ บางรอบ 176px · G2)
+     🚫 ลองแล้วว่า "จำแถวบนสุดแล้วคืนตามแถวนั้น" ไม่พอ — ตอนวัดหลังเขียนทับ เบราว์เซอร์ยังไม่ได้วาดแถวใหม่
+        ตำแหน่งที่วัดได้จึงคิดจากค่าเดาเหมือนกัน (เจอเองตอนลองบังคับให้แถวสูงไม่เท่าค่าเดา)
+     แก้ในที่ → element เดิมอยู่ต่อ จำความสูงจริงไว้ต่อ ไม่มีอะไรต้องวัดหรือเดา · และโฟกัสไม่หลุดเอง */
   const act = document.activeElement;
   const wasKey = act && box.contains(act) && act.dataset ? act.dataset.ldKey : null;
-  box.innerHTML = html;
-  wtLd.html = html;
-  box.scrollTop = keepTop;
-  if(wasKey != null){
-    /* ⚠️ หาแถวด้วย dataset ไม่ใช่ attribute selector — ค่ามาจากข้อมูลที่ซิงค์ได้ (กฎเดียวกับหน้า FG)
+  const want = new Set(items.map(x=>x.key));
+  const have = new Map();
+  [...box.children].forEach(el=>{
+    // ⚠️ คีย์ซ้ำ (ไม่ควรมี — id ของใบไม่ซ้ำ) หรือแถวที่หลุดไปแล้ว → ทิ้ง
+    if(!el.dataset || !want.has(el.dataset.ldKey) || have.has(el.dataset.ldKey)) el.remove();
+    else have.set(el.dataset.ldKey, el);
+  });
+  items.forEach((x, i)=>{
+    let el = have.get(x.key);
+    if(!el){
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'ldrow';
+      el.dataset.ldKey = x.key;
+    }
+    if(el.__ldInner !== x.inner){ el.innerHTML = x.inner; el.__ldInner = x.inner; }
+    if(el.getAttribute('aria-pressed') !== x.pressed) el.setAttribute('aria-pressed', x.pressed);
+    // ย้ายเฉพาะเมื่อไม่อยู่ที่ของมัน — ปกติมีแค่แถวใหม่ที่ถูกแทรก แถวอื่นไม่ขยับ
+    if(box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  if(wasKey != null && document.activeElement !== act){
+    /* ถึงตรงนี้ได้เมื่อแถวที่โฟกัสอยู่ถูกย้ายที่ (เบราว์เซอร์ปลดโฟกัสตอนย้าย) หรือหลุดจากรายการ
+       ⚠️ หาแถวด้วย dataset ไม่ใช่ attribute selector — ค่ามาจากข้อมูลที่ซิงค์ได้ (กฎเดียวกับหน้า FG)
        ⚠️ focus({preventScroll:true}) เสมอ — focus() เปล่าเลื่อนกรอบ/หน้าไปหาแถวเองกลางที่คนอ่านอยู่ */
     const els = [...box.querySelectorAll('.ldrow')];
     const back = els.find(b=>b.dataset.ldKey === wasKey)

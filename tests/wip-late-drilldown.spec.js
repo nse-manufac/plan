@@ -302,14 +302,15 @@ test('ผลรวมรายใบของทุกใบ เท่าค่�
      🚨 ต้องอ่าน **แท่งจริงบนจอ** ของทุกแถวมาบวกกัน ห้ามประกอบยอดเองจาก wipFlowAdd() ในเทส
         ฉบับแรกประกอบเอง จึงเขียวต่อไปแม้กราฟรายใบสลับค่าระหว่างขั้น (codex ตรวจ PR #150 ข้อ 7)
      ⚠️ ทุกใบที่ยังไม่ส่งครบต้องเลยกำหนดส่ง (อายุ 40) ไม่งั้นมีใบที่กราฟรายวันนับแต่รายการไม่มี
-     ⚠️ SM-5 ค้างคนละเลขทุกขั้นโดยเจตนา — ขั้นที่ค่าเท่ากัน สลับกันแล้วผลไม่เปลี่ยน */
+     ⚠️ ผลรวมทุกขั้นต้องคนละเลขกันโดยเจตนา — ขั้นที่ค่าเท่ากัน สลับกันแล้วผลไม่เปลี่ยน
+        (ฉบับก่อน Support กับ Inspection ค้าง 150 เท่ากัน จึงจับการสลับคู่นั้นไม่ได้ · codex รอบสอง) */
   const a = order('SM-1', 1000, 40), done = order('SM-2', 500, 40), b = order('SM-3', 800, 40);
   const anom = order('SM-4', 1000, 40), spread = order('SM-5', 900, 40);
   await open(page, [a, done, b, anom, spread], [
     rec(a, 'winding', 300), rec(done, 'winding', 500), rec(done, 'assembly', 500), rec(done, 'support', 500),
     rec(done, 'inspection', 500), rec(done, 'shipping', 500), rec(b, 'winding', 200),
     rec(anom, 'winding', 100), rec(anom, 'shipping', 500),
-    rec(spread, 'winding', 600), rec(spread, 'assembly', 400), rec(spread, 'support', 250), rec(spread, 'inspection', 100)
+    rec(spread, 'winding', 600), rec(spread, 'assembly', 400), rec(spread, 'support', 250), rec(spread, 'inspection', 80)
   ]);
   const pos = await rowPos(page);
   expect(pos.sort(), 'ทุกใบที่ยังไม่ส่งครบต้องอยู่ในรายการ ไม่งั้นผลรวมเทียบกันไม่ได้').toEqual(['SM-1', 'SM-3', 'SM-4', 'SM-5']);
@@ -325,6 +326,7 @@ test('ผลรวมรายใบของทุกใบ เท่าค่�
     return Object.fromEntries(MAIN_PROCESSES.map(p => [p, s.data[p][0]]));
   });
   expect(sum).toEqual(series);
+  expect(new Set(Object.values(series)).size, 'ทุกขั้นต้องคนละเลข ไม่งั้นการสลับบางคู่หลุด').toBe(procs.length);
   expect(Object.values(series).reduce((x, v) => x + v, 0), 'ต้องมีเลขจริง ไม่ใช่ศูนย์ทั้งคู่').toBeGreaterThan(0);
 });
 
@@ -492,25 +494,103 @@ test('โฟกัสบนแถวไม่ตกไป BODY หลังว�
   const m0 = await page.evaluate(() => [window.scrollY, document.getElementById('wtLdRows').scrollTop]);
   expect(m0[1]).toBeGreaterThan(0);
 
-  /* 🚨 ข้อมูลต้องเปลี่ยนจนรายการถูกเขียนทับจริง — วาดใหม่ด้วยข้อมูลเดิม แถวไม่ถูกแตะเลย
-     (wtLdRowsDraw ข้ามเมื่อ HTML เท่าเดิม) ข้อนี้จึงเขียวแม้ถอดโค้ดคืนโฟกัสทิ้ง (codex ตรวจ PR #150 ข้อ 7)
-     ใบใหม่อายุ 29 = เลยกำหนดส่งน้อยสุด ไปอยู่ท้ายรายการ แถวที่โฟกัสอยู่จึงไม่ขยับตำแหน่ง
-     ⚠️ ติดเครื่องหมายไว้บนแถวเดิม แล้ววัดว่าแถวที่ได้โฟกัสคืนเป็นตัวใหม่ = พิสูจน์ว่าถูกสร้างใหม่จริง */
-  await page.evaluate(([o]) => {
-    document.activeElement.__old = 1;
-    state.orders.push(o);
+  /* 🚨 ข้อมูลต้องเปลี่ยนจน "แถวที่โฟกัสอยู่ถูกย้ายที่" — ทางเดียวที่เบราว์เซอร์ปลดโฟกัสเอง
+     วาดใหม่ด้วยข้อมูลเดิม แถวไม่ถูกแตะเลย (wtLdRowsDraw ข้ามเมื่อเหมือนเดิม) ข้อนี้จึงเขียวแม้ถอดโค้ดคืนโฟกัสทิ้ง
+     (codex ตรวจ PR #150 ข้อ 7) · และตั้งแต่แถวถูกแก้ในที่ (Tess #150) ข้อมูลที่เปลี่ยนเฉย ๆ ก็ไม่ทำให้โฟกัสหลุดแล้ว
+     → ทำให้ใบที่โฟกัสอยู่กลายเป็นใบที่เลยกำหนดส่งนานสุด มันจึงถูกย้ายไปบนสุดของรายการ
+     ⚠️ วัดว่าเบราว์เซอร์ปลดโฟกัสจริงตอนย้าย (เรียกตัวย้ายเองโดยไม่ผ่านแอป) ไม่งั้นข้อนี้ไม่ได้ตรวจการคืนโฟกัส */
+  const blurs = await page.evaluate(k => {
+    // ทดลองกับแถวท้ายสุด (ไม่ใช่แถวที่จะทดสอบ) แล้วคืนที่เดิม — แถวที่ทดสอบต้องยังอยู่ที่เดิมให้แอปเป็นคนย้าย
+    const box = document.getElementById('wtLdRows'), el = box.lastElementChild, nxt = el.nextSibling;
+    el.focus({ preventScroll: true });
+    box.insertBefore(el, box.firstChild);
+    const lost = document.activeElement !== el;
+    box.insertBefore(el, nxt);
+    [...box.children].find(x => x.dataset.ldKey === k).focus({ preventScroll: true });
+    return lost;
+  }, key);
+  expect(blurs, 'ย้ายแถวแล้วโฟกัสต้องหลุดจริง ไม่งั้นข้อนี้ไม่มีฟัน').toBe(true);
+  expect(await page.evaluate(k => document.getElementById('wtLdRows').firstElementChild.dataset.ldKey !== k
+    && document.activeElement.dataset.ldKey === k, key), 'ก่อนวาดใหม่ แถวที่โฟกัสต้องยังไม่อยู่บนสุด').toBe(true);
+  await page.evaluate(() => { document.getElementById('wtLdRows').scrollTop = 900; });
+  /* ⚠️ วัด "แถวบนสุดที่เห็น" ไม่ใช่ scrollTop — แถวที่ถูกย้ายขึ้นไปเหนือกรอบ ทำให้เบราว์เซอร์ขยับ scrollTop
+     ตามความสูงหนึ่งแถว (scroll anchoring) เพื่อให้ของที่เห็นอยู่นิ่ง ซึ่งถูกแล้ว */
+  const firstSeen = () => {
+    const box = document.getElementById('wtLdRows'), bt = box.getBoundingClientRect().top;
+    const f = [...box.querySelectorAll('.ldrow')].find(x => x.getBoundingClientRect().bottom > bt + 0.5);
+    return [window.scrollY, f.dataset.ldKey, Math.round(f.getBoundingClientRect().top - bt)];
+  };
+  const m0b = await page.evaluate(firstSeen);
+  await page.evaluate(k => {
+    state.orders.find(o => o.id === k).orderDate = '2020-01-01';
     renderWipTrend();
-  }, [order('G2-ZZZ', 100, 29)]);
-  await page.waitForTimeout(100);
-  await expect(page.locator('#wtLdRows .ldrow')).toHaveCount(61);
-  expect(await page.evaluate(() => document.activeElement.__old), 'แถวต้องถูกสร้างใหม่ ไม่งั้นข้อนี้ไม่ได้ตรวจการคืนโฟกัส').toBeUndefined();
+  }, key);
+  await expect(page.locator('#wtLdRows .ldrow').first()).toHaveAttribute('data-ld-key', key);
   const m1 = await page.evaluate(() => ({ tag: document.activeElement.className,
     key: document.activeElement.dataset ? document.activeElement.dataset.ldKey : null,
     y: window.scrollY, top: document.getElementById('wtLdRows').scrollTop }));
   expect(m1.tag, 'โฟกัสต้องยังอยู่บนแถว').toBe('ldrow');
   expect(m1.key, 'ต้องเป็นแถวเดิม').toBe(key);
-  expect(m1.y, 'หน้าต้องไม่เด้ง').toBe(m0[0]);
-  expect(m1.top, 'กรอบต้องไม่เด้ง').toBe(m0[1]);
+  const m1b = await page.evaluate(firstSeen);
+  expect(m1.y, 'หน้าต้องไม่เด้ง').toBe(m0b[0]);
+  expect(m1b.slice(1), 'แถวบนสุดที่เห็นต้องอยู่ที่เดิม — focus() เปล่าจะเลื่อนกรอบไปหาแถวที่ย้ายขึ้นบนสุด').toEqual(m0b.slice(1));
+});
+
+test('แถวสูงไม่เท่าค่าเดา (ฟอนต์คนละเครื่อง) — ข้อมูลเปลี่ยนแล้ววาดใหม่ แถวบนสุดและแถวที่โฟกัสต้องอยู่ที่เดิมในกรอบ', async ({ page }) => {
+  /* 🚨 Tess ตรวจ #150: บนเครื่องของเขาแถวจริงสูง 55px ขณะที่ค่าเดา (contain-intrinsic-size) คือ 34
+     ของเดิมเขียนทับทั้งกรอบแล้วคืน scrollTop ดิบ → แถวใหม่ที่ยังไม่ถูกวาดหดเป็นค่าเดา กรอบชี้คนละแถว (เด้ง 8–176px)
+     ⚠️ ต้องทำให้แถวสูงต่างจากค่าเดา "เอง" — บนเครื่องที่ฟอนต์ได้ 34 พอดี ข้อนี้จะเขียวทั้งที่ยังคืนแบบเดิม
+     ⚠️ วัดสองจังหวะ: ทันทีหลังวาด และหลังเบราว์เซอร์วาดแถวจริงแล้ว (content-visibility ตัดสินทีละเฟรม) */
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await open(page, sixty());
+  /* แถวสูงขึ้น 8px (= ความสูงที่ Tess วัดได้ 55) และค่าเดาเล็กลง เพื่อให้แถวที่ยังไม่ถูกวาดสูงไม่เท่าของจริงแน่ ๆ
+     ⚠️ ต้องเลื่อนผ่านทีละช่วงก่อน — แถวที่เคยถูกวาดจะจำความสูงจริงไว้ · ของเดิมเขียนทับทั้งกรอบ แถวพวกนี้
+        จึงหดกลับเป็นค่าเดา ซึ่งเป็นกลไกที่ทำให้กรอบเด้ง (ไม่เลื่อนผ่านก่อนแล้ว ข้อนี้เขียวกับโค้ดเดิม — ลองแล้ว) */
+  await page.addStyleTag({ content: '#wtLdRows .ldrow{padding-top:14px;contain-intrinsic-size:auto 20px}' });
+  await page.locator('#wtLdRows').scrollIntoViewIfNeeded();
+  for (const t of [0, 300, 600, 900]) {
+    await page.evaluate(t => { document.getElementById('wtLdRows').scrollTop = t; }, t);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+  const where = () => {
+    const box = document.getElementById('wtLdRows'), bt = box.getBoundingClientRect().top;
+    const rows = [...box.querySelectorAll('.ldrow')];
+    const first = rows.find(x => x.getBoundingClientRect().bottom > bt + 0.5);
+    const f = document.activeElement;
+    return { first: first.dataset.ldKey, firstOff: first.getBoundingClientRect().top - bt,
+      focus: f.dataset ? f.dataset.ldKey : null, focusOff: f.getBoundingClientRect().top - bt, y: window.scrollY };
+  };
+  const h = await page.evaluate(() => document.querySelector('#wtLdRows .ldrow').getBoundingClientRect().height);
+  expect(h, 'แถวต้องสูงต่างจากค่าเดา (20 + ขอบ) จริง ไม่งั้นข้อนี้ไม่ได้ตรวจอะไร').toBeGreaterThan(45);
+  await page.evaluate(() => {
+    const box = document.getElementById('wtLdRows'), br = box.getBoundingClientRect();
+    [...box.querySelectorAll('.ldrow')].find(x => x.getBoundingClientRect().top > br.top + 60).focus({ preventScroll: true });
+  });
+  const before = await page.evaluate(where);
+  expect(before.focus).toBeTruthy();
+
+  const now = await page.evaluate(([o, w]) => {
+    state.orders.push(o);
+    renderWipTrend();
+    return (new Function('return (' + w + ')()'))();
+  }, [order('G2-ZZZ', 100, 29), where.toString()]);
+  await expect(page.locator('#wtLdRows .ldrow')).toHaveCount(61);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.waitForTimeout(150);
+  const later = await page.evaluate(where);
+  for (const [label, m] of [['ทันทีหลังวาด', now], ['หลังเบราว์เซอร์วาดแถวจริง', later]]) {
+    expect(m.first, label + ': แถวบนสุดต้องเป็นแถวเดิม').toBe(before.first);
+    expect(Math.abs(m.firstOff - before.firstOff), label + ': แถวบนสุดต้องไม่ขยับ').toBeLessThanOrEqual(1);
+    expect(m.focus, label + ': โฟกัสต้องอยู่แถวเดิม').toBe(before.focus);
+    expect(Math.abs(m.focusOff - before.focusOff), label + ': แถวที่โฟกัสต้องไม่ขยับ').toBeLessThanOrEqual(1);
+    expect(m.y, label + ': หน้าต้องไม่เด้ง').toBe(before.y);
+  }
+});
+
+test('ใบล่าช้าทุกใบเลยกำหนดส่งแล้ว — หัวส่วนไม่ขึ้น "อีก 0 ใบ"', async ({ page }) => {
+  await open(page, [order('Z0-1', 100, 30), order('Z0-2', 100, 40)]);
+  expect(await lateCount(page)).toBe(2);
+  await expect(page.locator('#wtLdCount')).toHaveText('2 ใบ · เรียงจากเลยกำหนดส่งนานสุด');
 });
 
 test('คำค้นยังอยู่หลังวาดใหม่ และรายการยังกรองตามคำค้น', async ({ page }) => {
