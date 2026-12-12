@@ -194,6 +194,25 @@ test('Aging บนแถว = วันนี้ลบวันที่สั�
   expect(dd).toEqual(ref);
 });
 
+test('วันที่สั่งอยู่ในอนาคต — Aging ติดลบตาม agingCell() ของหน้าคีย์ยอด และเรียงต่อท้ายใบที่ Aging เป็นบวก', async ({ page }) => {
+  /* 🔒 เจ้าของเคาะ 13 ธ.ค. 2569 (Tess #152 ทัก): ปล่อยติดลบ ไม่ซ่อน ไม่ครอบที่ 0
+     เหตุผล — ใบเดียวกันต้องขึ้นเลขเดียวกันทั้งสองหน้า และเลขติดลบคือสิ่งที่ฟ้องว่าคีย์วันที่ผิด
+     ⚠️ เกิน +366 วันเป็น "วันที่สั่งผิด" (ข้อ BAD-1 ข้างบน) · ฉากนี้จึงใช้ -1 กับ -200 วัน
+     ⚠️ ต้องเทียบกับ agingCell() ตัวจริง — ครอบที่ 0 หรือซ่อนเฉพาะที่นี่เมื่อไหร่ ข้อนี้แดง */
+  const os = [order('FU-1', 100, -1), order('PA-1', 100, 30), order('FU-2', 100, -200)];
+  await open(page, os);
+  const pos = await page.$$eval('#wtLdRows .ldrow .po', els => els.map(e => e.textContent));
+  expect(pos, 'เรียง Aging มากสุด — ติดลบอยู่หลังบวก').toEqual(['PA-1', 'FU-1', 'FU-2']);
+  const dd = await page.$$eval('#wtLdRows .ldrow .dd', els => els.map(e => e.textContent));
+  expect(dd).toEqual(['Aging 30 วัน', 'Aging -1 วัน', 'Aging -200 วัน']);
+  const ref = await page.evaluate(ids => ids.map(id => {
+    const o = state.orders.find(x => x.id === id), d = document.createElement('div');
+    d.innerHTML = agingCell(o.orderDate, todayISO(), 'ok', 'winding');
+    return 'Aging ' + d.textContent + ' วัน';
+  }), ['PA-1', 'FU-1', 'FU-2'].map(po => os.find(o => o.poNo === po).id));
+  expect(dd, 'ต้องเท่าหน้าคีย์ยอดทุกตัว').toEqual(ref);
+});
+
 test('กรอบรายการเลื่อนได้ — 60 ใบ แถวสุดท้ายเลื่อนถึงได้ และหน้าไม่ยาวตามจำนวนใบ', async ({ page }) => {
   const os = [];
   for (let i = 0; i < 60; i++) os.push(order('SC-' + String(i).padStart(3, '0'), 100, 30 + i));
