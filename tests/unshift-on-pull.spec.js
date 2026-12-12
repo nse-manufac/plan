@@ -63,6 +63,13 @@ async function open(page, rowsOnSheet, ordersInDevice = []) {
   const col = head.indexOf('updatedAt') + 1;
   expect(col, 'ชีตปลอมไม่มีคอลัมน์ updatedAt').toBeGreaterThan(0);
   rowsOnSheet.forEach((row, i) => sheet.getRange(2 + i, col).setValue(row.updatedAt));
+  /* ⚠️ ช่อง status ของใบที่เลื่อนถือ "วันแผน Inspection" (สตริง YYYY-MM-DD) — บนชีตจริงเป็นข้อความ
+     เพราะ .gs ฉบับที่บั๊กอยู่ลง format '@' ผิดคอลัมน์ไปโดนช่องที่ 9–13 ซึ่งรวม status (CLAUDE.md ค้น "ช่อง 9–13")
+     ชีตปลอมแปลงรูปวันที่ในคอลัมน์ที่ไม่ใช่ '@' เป็น Date ตั้งแต่ 12 ธ.ค. 2569 (ผู้ตรวจ #149)
+     จึงเขียนค่าเดิมกลับด้วย setValue (ไม่แปลง) ให้ตรงกับสภาพชีตจริง แบบเดียวกับ updatedAt ข้างบน */
+  const stCol = head.indexOf('status') + 1;
+  expect(stCol, 'ชีตปลอมไม่มีคอลัมน์ status').toBeGreaterThan(0);
+  rowsOnSheet.forEach((row, i) => sheet.getRange(2 + i, stCol).setValue(row.status));
   }
 
   await page.route('**/exec', async route => {
