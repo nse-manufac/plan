@@ -62,7 +62,7 @@ function cmpText(a, b){
 }
 
 /* ⚠️ ตัวจัดรูปเก็บไว้บนตัวฟังก์ชันเอง ไม่สร้างใหม่ทุกครั้ง — toLocaleString('en-US') สร้าง Intl ใหม่ทุกการเรียก
-   วัดได้ ~10µs ต่อครั้ง (1,400 ครั้ง ≈ 15ms) ซึ่งเป็นต้นทุนหลักของรายการใบที่เลยกำหนดส่ง 700 แถว (11 ธ.ค. 2569)
+   วัดได้ ~10µs ต่อครั้ง (1,400 ครั้ง ≈ 15ms) ซึ่งเป็นต้นทุนหลักของรายการท้ายพาเนลวงกลม 700 แถว (11 ธ.ค. 2569)
    ผลลัพธ์เหมือนเดิมทุกตัวอักษร: สเปกนิยาม toLocaleString ให้เท่ากับ Intl.NumberFormat(locale).format
    ⚠️ ไม่ใช้ const ระดับบนสุด — โค้ดที่เรียก numFmt ก่อนถึงบรรทัดประกาศจะติด TDZ */
 function numFmt(n){
@@ -3748,7 +3748,7 @@ function localDayOf(ts){
  *  ขั้นแรก = ยอดสั่ง − ที่ทำเสร็จ · ขั้นถัดไป = ที่ไหลเข้ามา − ที่ทำเสร็จ
  *
  *  🔒 **สูตรเดียวของ "ค้างหน้าขั้น" ทั้งแอป** (11 ธ.ค. 2569) — `wipDailySeries()` กับกราฟรายใบ
- *     ของรายการใบที่เลยกำหนดส่ง (`wtDueData()`) เรียกตัวนี้ร่วมกัน · เขียนชุดที่สองเมื่อไหร่
+ *     ของรายการใบที่ยังส่งไม่ครบ (`wtDueData()`) เรียกตัวนี้ร่วมกัน · เขียนชุดที่สองเมื่อไหร่
  *     ผลรวมรายใบกับกราฟยอดค้างรายวันจะหลุดจากกันโดยไม่มีอะไรฟ้อง (A1 · A3)
  *  ⚠️ บวกเข้าอาร์เรย์ที่ส่งมา ไม่คืนอาร์เรย์ใหม่ — `wipDailySeries()` เรียกมัน ใบ × วัน
  *     (712 × 90 รอบที่ช่วง 90 วัน) สร้างอาร์เรย์ใหม่ทุกรอบโดยไม่จำเป็น
@@ -4027,38 +4027,40 @@ function wtDueData(sub){
   const cum = buildCumMap(state.records);
   const ref = todayISO();
   const n = {late: 0, soon: 0, ok: 0, unknown: 0};
-  const lates = [];
+  const rows = [];
   activeOrders().forEach(o=>{
     if(sub && o.subName !== sub) return;
     const c = cum[o.id] || emptyCum();
     const dl = computeDeadlines(o);
     const st = computeStatus(o, c, dl, ref);
     if(st.code === 'done') return;
-    if(!o.orderDate || st.code === 'baddate'){ n.unknown++; return; }
-    if(st.code === 'late'){
-      n.late++;
-      /* 🔒 **รายการ "ใบที่เลยกำหนดส่ง" มีเฉพาะใบที่เลยกำหนดส่งแล้ว** — เจ้าของเคาะ 11 ธ.ค. 2569
-         ส่วนช่อง "ล่าช้า" ของโดนัท (n.late ข้างบน) **คงเกณฑ์เดิมทั้งระบบ (A5)** ห้ามแตะ
-         รายการจึงเป็นส่วนหนึ่งของช่องนั้นเสมอ ไม่มีทางมากกว่า · หัวของส่วนล่างบอกส่วนต่างไว้
-         ⚠️ ใช้ `>` แบบเดียวกับ lateStageOf() → เลยกำหนดส่งอย่างน้อย 1 วันเสมอ ไม่มีศูนย์ไม่มีติดลบ
-         ⚠️ กำหนดส่งเป็น null (ยังไม่ตั้ง · A4) = ตัดสินไม่ได้ จึงไม่อยู่ในรายการ ห้ามเดาเป็น 0 */
-      if(dl.shipping && ref > dl.shipping){
-        const q = Number(o.orderQty) || 0;
-        /* ยอดค้างรายขั้นนับทุกยอดที่คีย์ไว้ (buildCumMap ตัวเดียวกับกราฟ PO) ตามข้อตกลง 11 ธ.ค. 2569
-           คิดทุกแถวเพราะแถวต้องมี "ค้างรวม" · ราคาแค่ไม่กี่การบวกต่อใบ */
-        const wip = wipFlowAdd(q, MAIN_PROCESSES.map(p=>Number(c[p]) || 0), MAIN_PROCESSES.map(()=>0));
-        // "ค้างที่" = แท่งซ้ายสุดที่ไม่ใช่ 0 ของกราฟรายใบ — คำบนแถวกับกราฟจึงชี้ขั้นเดียวกันเสมอ
-        const ai = wip.findIndex(v=>v > 0);
-        lates.push({o, c, q, wip, days: daysBetween(dl.shipping, ref),
-          tot: wip.reduce((a, v)=>a + v, 0), at: ai < 0 ? null : MAIN_PROCESSES[ai]});
-      }
-    }
+    /* 🔒 **รายการท้ายพาเนล = ทุกใบที่ยังส่งไม่ครบ เรียงจาก Aging มากไปน้อย** — เจ้าของสั่ง 12 ธ.ค. 2569
+       (แทนเกณฑ์ "เลยกำหนดส่งแล้ว" ของ 11 ธ.ค. 2569) · ชุดใบเดียวกับวงกลมพอดี จำนวนแถวจึงเท่าเลขกลางวง
+       ⚠️ ใบที่วันที่สั่งผิดหรือไม่มี **ยังอยู่ในรายการ** (ท้ายสุด) — Aging คิดไม่ได้ แต่ใบยังค้างส่งจริง
+          ตัดทิ้งแล้วข้อมูลที่คีย์ผิดหายจากจอ (หลักเดียวกับช่อง "ตัดสินไม่ได้" ของวงกลม)
+       ⚠️ Aging = daysBetween(orderDate, วันนี้) นิยามเดียวกับ agingCell() — เลขบนแถวต้องเท่าช่อง Aging
+          ของหน้าคีย์ยอดและหน้ายอดรายวันทุกขั้นเสมอ */
+    const bad = !o.orderDate || st.code === 'baddate';
+    if(bad) n.unknown++;
+    else if(st.code === 'late') n.late++;
     else if(st.code === 'soon') n.soon++;
     else n.ok++;
+    const q = Number(o.orderQty) || 0;
+    /* ยอดค้างรายขั้นนับทุกยอดที่คีย์ไว้ (buildCumMap ตัวเดียวกับกราฟ PO) ตามข้อตกลง 11 ธ.ค. 2569
+       คิดทุกแถวเพราะแถวต้องมี "ค้างรวม" · ราคาแค่ไม่กี่การบวกต่อใบ */
+    const wip = wipFlowAdd(q, MAIN_PROCESSES.map(p=>Number(c[p]) || 0), MAIN_PROCESSES.map(()=>0));
+    // "ค้างที่" = แท่งซ้ายสุดที่ไม่ใช่ 0 ของกราฟรายใบ — คำบนแถวกับกราฟจึงชี้ขั้นเดียวกันเสมอ
+    const ai = wip.findIndex(v=>v > 0);
+    rows.push({o, c, q, wip, st: bad ? (o.orderDate ? 'baddate' : 'nodate') : st.code,
+      aging: bad ? null : daysBetween(o.orderDate, ref),
+      tot: wip.reduce((a, v)=>a + v, 0), at: ai < 0 ? null : MAIN_PROCESSES[ai]});
   });
-  // ⚠️ cmpText ไม่ใช่ localeCompare ตรง ๆ — รหัส PO / P/N ที่ซิงค์มาเป็น number ได้
-  lates.sort((a, b)=>(b.days - a.days) || cmpText(a.o.poNo, b.o.poNo) || cmpText(a.o.pn, b.o.pn));
-  return {n, lates};
+  /* Aging มากสุดก่อน · ใบที่ไม่มี Aging ไว้ท้ายสุด
+     ⚠️ cmpText ไม่ใช่ localeCompare ตรง ๆ — รหัส PO / P/N ที่ซิงค์มาเป็น number ได้ */
+  rows.sort((a, b)=>((a.aging == null) - (b.aging == null))
+    || (a.aging == null ? 0 : b.aging - a.aging)
+    || cmpText(a.o.poNo, b.o.poNo) || cmpText(a.o.pn, b.o.pn));
+  return {n, rows};
 }
 
 /** ปัดเปอร์เซ็นต์ให้ผลรวมเป็น 100 เสมอ — แจกเศษที่เหลือให้ช่องที่เศษมากสุดก่อน
@@ -4076,7 +4078,7 @@ function wtPctShares(values, total){
 }
 
 function wtRenderDue(sub){
-  const {n, lates} = wtDueData(sub);
+  const {n, rows} = wtDueData(sub);
   const slices = [
     /* ⚠️ "ล่าช้า" ไม่ใช่ "เลยกำหนดส่งแล้ว" — เกณฑ์คือขั้นไหนขั้นหนึ่งเลยกำหนดของขั้นนั้น (A5)
        ใบที่เพิ่งเริ่มช้าจะเข้าช่องนี้ตั้งแต่ยังไม่ถึงกำหนดส่งอีกหลายวัน · คำเดิมแคบกว่าของที่นับจริง */
@@ -4116,12 +4118,12 @@ function wtRenderDue(sub){
     + `<div class="wtnote">รวม ${numFmt(total)} ใบ — เท่ากับเลขกลางวงพอดี`
     + (sub ? ` · เฉพาะ ${escapeHtml(sub)}` : '') + '</div>';
 
-  /* ส่วนล่างของพาเนล "ใบที่เลยกำหนดส่ง" (เจ้าของเคาะ 11 ธ.ค. 2569) แทนกล่อง 5 แถวเดิมใต้โดนัท
-     ⚠️ n.late คือเลขช่อง "ล่าช้า" ของวงนี้ — ส่งไปให้หัวส่วนล่างบอกส่วนต่างให้สองเลขต่อกันได้ */
-  wtRenderLd(sub, n.late, lates);
+  /* ส่วนล่างของพาเนล "ใบที่ยังส่งไม่ครบ" (เจ้าของเคาะ 11 ธ.ค. 2569 · เปลี่ยนเกณฑ์เป็นทุกใบ 12 ธ.ค. 2569)
+     จำนวนแถวเท่าเลขกลางวงนี้เสมอ เพราะคิดจากชุดใบเดียวกันใน wtDueData() */
+  wtRenderLd(sub, rows);
 }
 
-/* ---------- ส่วนล่าง: ใบที่เลยกำหนดส่ง · กราฟยอดค้างรายขั้นของใบที่เลือก ----------
+/* ---------- ส่วนล่าง: ใบที่ยังส่งไม่ครบ (เรียงตาม Aging) · กราฟยอดค้างรายขั้นของใบที่เลือก ----------
  * 🔒 เจ้าของเคาะผังและข้อตกลงทั้งชุด 11 ธ.ค. 2569 (รายการซ้าย กราฟขวา · ทุกใบ เลื่อนในกรอบ ·
  *    เปิดมาเลือกแถวแรก · ใบที่เลือกหลุดจากรายการ → เลือกแถวแรก + บอกว่าใบเดิมไม่อยู่แล้ว)
  * 🚨 HTML ของส่วนนี้ (หัว · ช่องค้นหา · กล่องพับ) อยู่ใน HTML คงที่ สคริปต์วาดเฉพาะแถว หัวกราฟ และกราฟ
@@ -4129,7 +4131,7 @@ function wtRenderDue(sub){
  * ⚠️ ใช้คำนำหน้า wtLd / .ld — ชื่อ #wtLate .wtlate .wtlh .wtlr ว่างแล้วแต่ห้ามเอากลับมาใช้ */
 
 /** วาดหัวส่วน + ตัดสินใบที่เลือก แล้ววาดแถวกับกราฟ · rows มาจาก wtDueData() เรียงแล้ว */
-function wtRenderLd(sub, nLate, rows){
+function wtRenderLd(sub, rows){
   const prevRows = wtLd.rows;
   wtLd.rows = rows;
   const cnt = document.getElementById('wtLdCount'), grid = document.getElementById('wtLdGrid');
@@ -4138,20 +4140,15 @@ function wtRenderLd(sub, nLate, rows){
   // เปลี่ยน Sub-Name เอง = คนรู้ตัวว่ารายการเปลี่ยน บรรทัด "ไม่อยู่ในรายการแล้ว" ของหน่วยเดิมจึงล้างทิ้ง
   if(subChanged) wtLd.gone = '';
   if(!rows.length){
-    cnt.textContent = (sub ? `ไม่มีใบที่เลยกำหนดส่งใน ${sub}` : 'ไม่มีใบที่เลยกำหนดส่ง')
-      // ⚠️ ต้องต่อกับเลขช่อง "ล่าช้า" ของโดนัทได้เสมอ แม้รายการว่าง (ข้อตกลง 11 ธ.ค. 2569)
-      + (nLate > 0 ? ` · ${numFmt(nLate)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง` : '');
+    cnt.textContent = sub ? `ไม่มีใบที่ยังส่งไม่ครบใน ${sub}` : 'ไม่มีใบที่ยังส่งไม่ครบ';
     // ⚠️ style.display ไม่ใช่ attribute hidden — .ldgrid เป็น display:grid ซึ่งชนะ [hidden] (กับดักเดียวกับ .wtanom)
     grid.style.display = 'none';
     return;
   }
   grid.style.display = '';
-  /* ⚠️ ส่วนที่บอก "อีก N ใบ" ขึ้นเฉพาะเมื่อ N > 0 — วันที่ใบล่าช้าทุกใบเลยกำหนดส่งแล้ว
-     "อีก 0 ใบ…ยังไม่ถึงกำหนดส่ง" จริงแต่อ่านแปลก (Tess ตรวจ #150 · เจ้าของเลือกแก้ 12 ธ.ค. 2569)
-     สองเลขยังต่อกันได้ เพราะจำนวนแถวเท่าเลขช่อง "ล่าช้า" พอดีในวันนั้น */
-  const rest = nLate - rows.length;
-  cnt.textContent = `${numFmt(rows.length)} ใบ · เรียงจากเลยกำหนดส่งนานสุด`
-    + (rest > 0 ? ` · อีก ${numFmt(rest)} ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง` : '');
+  /* 📜 ท้ายบรรทัดนี้เคยมี "อีก N ใบในช่อง “ล่าช้า” ยังไม่ถึงกำหนดส่ง" ตอนรายการเป็นส่วนหนึ่งของช่องนั้น
+     ถอดแล้ว 12 ธ.ค. 2569 — รายการเป็นทุกใบที่ยังส่งไม่ครบ ไม่ได้ตามช่อง "ล่าช้า" อีก */
+  cnt.textContent = `${numFmt(rows.length)} ใบ · เรียงจาก Aging มากสุด`;
   if(!rows.some(r=>String(r.o.id) === wtLd.sel)){
     /* ใบที่เลือกหลุดเพราะข้อมูลเปลี่ยน (คีย์ส่งครบ · ยกเลิก · ซิงค์มา) → เลือกแถวแรก และบอก ห้ามสลับเงียบ ๆ
        หลุดเพราะคนเปลี่ยน Sub-Name เอง → เลือกแถวแรกเงียบ ๆ (ตาม mock ที่เจ้าของตรวจผ่าน) */
@@ -4162,6 +4159,19 @@ function wtRenderLd(sub, nLate, rows){
   wtLdRowsDraw();
   wtLdDetail();
 }
+
+/** สีของ Aging บนแถว = สีของช่องในวงกลมที่ใบนั้นถูกนับ (12 ธ.ค. 2569)
+ *  ⚠️ ไม่ได้ตั้งเกณฑ์ใหม่ — `st` มาจาก computeStatus() ตัวเดียวกับวงกลม (A4 · A5)
+ *     แถวแดงจึงเท่ากับจำนวนในช่อง "ล่าช้า" พอดี · ใบที่ยังทันอยู่เป็นสีตัวหนังสือปกติ ไม่ทาเขียว
+ *     (เขียวบนหน้านี้ไม่มีความหมายเพิ่ม และทั้งรายการคือใบที่ยังค้างส่ง) */
+/* ⚠️ เป็น function ไม่ใช่ const ระดับบนสุด — ประกาศแบบ function ถูกยกขึ้นก่อน ไม่ติด TDZ ไม่ว่าใครเรียกเมื่อไหร่ */
+function wtLdSt(code){ return ({
+  late: {cls: 'st-late', tip: 'ล่าช้า — นับอยู่ในช่องสีแดงของวงกลม'},
+  soon: {cls: 'st-soon', tip: 'ใกล้ครบกำหนดส่ง (เหลือ ≤ 3 วัน) — นับอยู่ในช่องสีเหลืองของวงกลม'},
+  ok: {cls: 'st-ok', tip: 'ยังมีเวลา — นับอยู่ในช่องสีเขียวของวงกลม'},
+  baddate: {cls: 'st-unk', tip: 'วันที่สั่งเป็นไปไม่ได้ จึงคิด Aging ไม่ได้ — ตรวจไฟล์แผน', txt: 'วันที่สั่งผิด'},
+  nodate: {cls: 'st-unk', tip: 'ใบนี้ไม่มีวันที่สั่ง จึงคิด Aging ไม่ได้', txt: 'ไม่มีวันที่สั่ง'}
+})[code]; }
 
 /** วาดแถวในกรอบ — ใช้ทั้งตอนวาดหน้าและตอนพิมพ์ค้นหา (กราฟไม่เปลี่ยนตามการพิมพ์) */
 function wtLdRowsDraw(){
@@ -4180,10 +4190,12 @@ function wtLdRowsDraw(){
     const who = sub ? pn : `${pn} · ${o.subName || '—'}`;
     const atName = r.at ? ((PROCESS_BY_ID[r.at] || {}).short || r.at) : '—';
     const tot = `ค้างที่ ${atName} · ค้างรวม ${numFmt(r.tot)}`;
+    const ls = wtLdSt(r.st);
     /* บรรทัดล่าง: ซ้ายยอมถูกตัดด้วย … ขวา (ค้างที่ · ค้างรวม) ไม่ถูกตัด · title เก็บทั้งบรรทัดไว้
        ⚠️ ทุกค่าที่ลง innerHTML ผ่าน escapeHtml() (G3) · key ไปทาง dataset ซึ่งไม่ตีความ HTML */
     const inner = `<span class="l1"><span class="po">${escapeHtml(o.poNo)}</span>`
-      + `<span class="dd">เลยกำหนดส่ง ${numFmt(r.days)} วัน</span></span>`
+      + `<span class="dd ${ls.cls}" title="${ls.tip}">`
+      + (r.aging == null ? ls.txt : `Aging ${numFmt(r.aging)} วัน`) + '</span></span>'
       + `<span class="l2" title="${escapeHtml(who + ' · ' + tot)}"><span class="wh">${escapeHtml(who)}</span>`
       + `<span class="tot">${escapeHtml(tot)}</span></span>`;
     return { key: String(o.id), inner, pressed: String(String(o.id) === wtLd.sel) };
@@ -4545,7 +4557,7 @@ function renderWipTrend(){
    ⚠️ **ไม่เก็บลง state** เหมือนตัวกรองอื่นของหน้านี้ (E1–E4) · เปิดโปรแกรมใหม่เริ่มที่หุบเสมอ
    (เคยมีตัวแปรฝาแฝดชื่อ anomOpen ของแดชบอร์ด ซึ่งถูกลบไปพร้อมแท็บนั้นเมื่อ 12 พ.ย. 2569) */
 let wtAnomOpen = false;
-/* ใบที่เลือกในส่วน "ใบที่เลยกำหนดส่ง" — sel = o.id (poNo|pn ไม่ใช่ poNo เฉย ๆ · PO เดียวกันคนละ P/N มีได้)
+/* ใบที่เลือกในส่วน "ใบที่ยังส่งไม่ครบ" — sel = o.id (poNo|pn ไม่ใช่ poNo เฉย ๆ · PO เดียวกันคนละ P/N มีได้)
    gone = เลข PO ของใบที่เพิ่งหลุดจากรายการ · sub = Sub-Name ตอนวาดครั้งก่อน (แยก "คนเปลี่ยนหน่วยเอง"
    ออกจาก "ข้อมูลเปลี่ยน") · rows = รายการชุดล่าสุด ให้การคลิกกับช่องค้นหาใช้โดยไม่ต้องคิดใหม่
    html = สตริงของแถวที่เขียนลงจอล่าสุด (ข้ามการเขียนทับเมื่อเหมือนเดิม · null = ต้องเขียนใหม่)
@@ -4606,7 +4618,7 @@ document.getElementById('view-wiptrend').addEventListener('click', e=>{
   }
 });
 
-/* ส่วน "ใบที่เลยกำหนดส่ง": มอบหมายที่กรอบ เพราะแถวถูกวาดใหม่ทุกรอบ
+/* ส่วน "ใบที่ยังส่งไม่ครบ": มอบหมายที่กรอบ เพราะแถวถูกวาดใหม่ทุกรอบ
    คลิกแถว = เปลี่ยนแค่กราฟ ไม่วาดรายการใหม่และไม่เลื่อนกรอบ */
 document.getElementById('wtLdRows').addEventListener('click', e=>{
   const b = e.target.closest('.ldrow');
