@@ -1989,7 +1989,7 @@ grep -n "^/\* -\{5,\}" app.js
 | `Render: Entry tab` | หน้าคีย์ยอดรายวัน · ปุ่มเลือกขั้นวาดจากรายการขั้นใน `renderProcessControls` |
 | `Record editor` | แก้ไข/ยกเลิกรายการที่บันทึกแล้ว · `saveEntryValue` กับ `saveEntryNote` อยู่ในบล็อกนี้ |
 | `Render: ยอดรายวันทุกขั้น` | `renderDayTable` `dayProcess` — หน้าอ่านอย่างเดียว เลือกขั้นทีละขั้น · เลขบนปุ่มคือยอดรวมของวันนั้นทุกขั้น |
-| `Render: สถานะการผลิตรายขั้น` | `srRows` `srTimeline` `srDay` — ตัวคิดของแท็บใบ Status Report (13 ธ.ค. 2569 · ยังไม่มีจอเรียกใช้) · ยอดรวมจาก `buildCumMap` |
+| `Render: สถานะการผลิตรายขั้น` | `srRows` `srTimeline` `srDay` — ตัวคิดของแท็บใบ Status Report (13 ธ.ค. 2569) · ยอดรวมจาก `buildCumMap` · `renderStatusReport` `srCardHtml` `srBoxHtml` — จอของแท็บ (ใบ 2 · ยังไม่มีปุ่มแท็บจนใบ 4) |
 | `ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม` | `anomalyListHtml` `openRecordsForPo` `buildDailyTotals` `bucketWeekly` · `drawGroupedBars` คือ **ที่เดียวที่วาดกราฟแท่งกลุ่มของทั้งแอป** (เดิมชื่อ `Render: Dashboard tab`) |
 | `ยอดค้างรายวัน` | `renderWipTrend` `wtDrawSection` `wtRenderDue` `wtCards` `wtTipHtml` `wipFlowAdd` `wipDailySeries` `poNotDoneNow` `bucketWeeklyLast` `drawStageBars` · ส่วนใบที่ยังส่งไม่ครบ (11–12 ธ.ค. 2569): `wtDueData` `wtLdSt` `wtRenderLd` `wtLdRowsDraw` `wtLdDetail` `wtLdBars` — แท็บอ่านอย่างเดียว ตัวกรองของตัวเอง |
 | `Render: Data tab` / `Merge logic` | หน้าข้อมูล · `computeMergePlan` `showMergeModal` `applyMerge` |
