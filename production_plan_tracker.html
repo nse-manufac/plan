@@ -194,6 +194,9 @@
   #entryTable select.row-note,
   #entryTable .row-note-na{font-size:13px;padding:7px 4px;width:210px;box-sizing:border-box;display:inline-block;}
   #entryTable .row-note-na{color:var(--text-dim);text-align:center;}
+  /* ข้อความปฏิเสธใต้ช่องเหตุผล (11 ธ.ค. 2569) — กว้างเท่าช่อง 210px และตัดบรรทัดได้ ห้ามดันคอลัมน์ให้กว้างขึ้น
+     (กับดัก #110 เดียวกับข้างบน · คอลัมน์สูงขึ้นได้ แต่ต้องไม่กว้างขึ้น) */
+  #entryTable .note-msg{width:210px;white-space:normal;font-size:13px;color:var(--red);margin-top:4px;}
   /* ช่องที่วันนั้นไม่มีการคีย์ — ต้องจางกว่าเลขจริงชัด ๆ เพราะทั้งตารางมีช่องแบบนี้เยอะกว่าเลข */
   #dayTable .none{color:var(--text-dim);}
   #dayProcBtns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
