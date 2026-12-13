@@ -3699,6 +3699,69 @@ function srTimeline(row, today){
   return out;
 }
 
+/* ใบ 2: วาดหน้าและการ์ด — ยังไม่มีสี (ใบ 3) ยังไม่มีปุ่มแท็บ (ใบ 4) · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
+ * (เจ้าของไม่รับปุ่มที่กดแล้วไม่มีอะไรเกิด) · ทุกค่าจากข้อมูลผ่าน escapeHtml (G3) */
+/** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
+let srProc = null, srStatus = 'doing';
+const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เริ่ม'], ['done','ครบแล้ว'], ['all','ทั้งหมด']];
+
+function renderStatusReport(){
+  /* ขั้นที่ดูอยู่ถูกซ่อนจากเครื่องอื่น → ตกกลับขั้นแรกของสายหลัก (A3) · 🚨 ห้ามถอดแม้เทสไม่แดง —
+     ถอดแล้วไม่ใช่แค่ "ไม่พัง" แต่ยอดรวมกลายเป็น 0 ขณะกล่องมียอด (`emptyCum` ไม่มีกุญแจของขั้นที่ซ่อน)
+     ทุกทางเข้า (ปุ่มขั้น · รอบซิงค์ · ปุ่มแท็บใบ 4) ต้องเรียกฟังก์ชันนี้ ไม่เรียก srRows ตรง */
+  if(!PROCESSES.includes(srProc)) srProc = MAIN_PROCESSES[0];
+  const today = todayISO(), all = srRows(srProc), P = PROCESS_BY_ID[srProc], n = {doing:0, none:0, done:0, all:all.length};
+  all.forEach(r=>{ n[r.st]++; });
+  // แถบถูกวาดใหม่ทั้งแถบ → คืนโฟกัสปุ่มเดิมโดยหาจาก dataset (ไม่ต่อค่าลง selector · G3) และไม่เลื่อนจอ
+  const pb = document.getElementById('srProcBtns'), sb = document.getElementById('srStatus'), a = document.activeElement;
+  const back = pb.contains(a) ? ['proc', a.dataset.proc, pb] : sb.contains(a) ? ['st', a.dataset.st, sb] : null;
+  pb.innerHTML = PROCESSES.map(p=> `<button type="button" class="btn${p===srProc?' primary':''}" data-proc="${escapeHtml(p)}" aria-pressed="${p===srProc}">`
+    + `${escapeHtml(PROCESS_BY_ID[p].icon + ' ' + PROCESS_BY_ID[p].label)}</button>`).join('');
+  sb.innerHTML = SR_ST.map(([k,t])=> `<button type="button" class="btn${k===srStatus?' primary':''}" data-st="${k}" aria-pressed="${k===srStatus}">`
+    + `${t} <span class="sr-cnt">${numFmt(n[k])}</span></button>`).join('');
+  if(back){ const b = [...back[2].querySelectorAll('button')].find(x=> x.dataset[back[0]] === back[1]); if(b) b.focus({preventScroll:true}); }
+  const rows = srStatus === 'all' ? all : all.filter(r=> r.st === srStatus), L = P.label;
+  document.getElementById('srList').innerHTML = rows.length ? rows.map(r=> srCardHtml(r, P, today, true)).join('')
+    : `<div class="sr-empty">${escapeHtml({doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว',
+      done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ', all:'ไม่มีใบที่ตรงกับตัวกรอง'}[srStatus])}</div>`;
+}
+
+/** การ์ดหนึ่งใบ · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4 ส่งค่าจริง) */
+function srCardHtml(row, P, today, showSub){
+  const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim();
+  // คงเหลือคิดตอนวาด (srRows ไม่คืน) · ห้ามครอบที่ 0 — ยอดเกินต้องเห็นเป็นตัวเลข (หลักเดียวกับ fgRows)
+  const left = row.oq == null ? null : row.oq - row.tot;
+  // บรรทัดตัวตน (ข้อ 22–23): ป้ายแค่ PO: กับ P/N: · Sub-Name กับสัปดาห์เป็นค่าอย่างเดียว · ทั้งแถวตัวหนา
+  const ids = [['PO: ', o.poNo], ['P/N: ', o.pn]].concat(showSub ? [['', o.subName]] : [], [['', o.week]]);
+  /* วันที่ผิดต่อท้ายสุด · ห้ามส่งเข้า srDay — srDay('abc') คืน "จ. -" ดูเป็นวันจริงที่อ่านไม่ออก (Tess 3) */
+  const boxes = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))).map(it=> srBoxHtml(it, row, run, today)).join('');
+  return `<article class="sr-c"><div class="sr-top"><div class="sr-id">`
+    + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(String(v == null ? '' : v))}</span>`).join('') + `</div>`
+    + `<div class="sr-nums"><div class="sr-k"><small>ยอดสั่ง</small>${row.oq == null ? `<b title="${escapeHtml(raw
+      ? `ยอดสั่งในข้อมูลคือ "${raw}" อ่านเป็นตัวเลขไม่ได้` : 'ไม่มียอดสั่งในข้อมูล')}">—</b>` : `<b>${numFmt(row.oq)}</b>`}</div>`
+    // ติดลบโชว์เลขจริง (Tess 4) — ไม่ใช่ "—" ซึ่งแปลว่าไม่มีรายการ
+    + `<div class="sr-k"><small>ยอดรวม ${escapeHtml(P.label)}</small><b>${row.has ? numFmt(row.tot) : '—'}</b>`
+    + `${row.badN ? `<small class="sr-x">ไม่รวม ${numFmt(row.badN)} วัน</small>` : ''}</div>`
+    + `<div class="sr-k"><small>คงเหลือ</small><b>${left == null ? '—' : left < 0 ? 'เกิน ' + numFmt(-left) : numFmt(left)}</b></div></div></div>`
+    + `<div class="sr-body">${boxes ? `<div class="sr-days">${boxes}</div>` : 'ยังไม่มีการคีย์ยอดของขั้นนี้'}</div></article>`;
+}
+
+/** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · `run.sum` สะสมยอดที่อ่านได้ให้ใบ 3 ตัดสินแดง */
+function srBoxHtml(it, row, run, today){
+  const r = it.r, q = r ? Number(r.qty) : NaN;
+  let cls = it.d ? '' : ' bad', body;
+  if(!r){ cls = ' gap'; body = '<small class="sr-t">ไม่มียอด</small>'; }
+  else if(!Number.isFinite(q)){ cls = ' bad'; body = `<b class="sr-q">${escapeHtml(String(r.qty))}</b><small class="sr-t">อ่านเป็นตัวเลขไม่ได้<br>ไม่นับในยอดรวม</small>`; }
+  else if(q === 0){
+    // เหตุผลของ Shipping คือที่มาของยอด ไม่ใช่เหตุผล — ไม่โชว์สองคำที่จองไว้ (3-grant §2)
+    const t = String(r.note == null ? '' : r.note).trim(), why = t === SOURCE_DELIVERY || t === SOURCE_SHIP_IMPORT ? '' : t;
+    if(it.d) cls = ' zero';
+    body = `<b class="sr-q">0</b>${why ? `<small class="sr-t">${escapeHtml(why)}</small>` : ''}`;
+  } else { if(it.d) run.sum += q; body = `<b class="sr-q">${numFmt(q)}</b>`; }
+  const d = it.d || r.date, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(String(d))}</small>`;
+  return `<div class="sr-d${cls}" data-d="${escapeHtml(String(d))}"><span class="sr-h">${it.d ? escapeHtml(srDay(it.d).head) : 'วันที่ผิด'}</span>${raw}${body}</div>`;
+}
+
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------
  * เดิมบล็อกนี้ชื่อ "Render: Dashboard tab" · แท็บนั้นถูกลบทั้งแท็บเมื่อ 12 พ.ย. 2569
  * ที่เหลือในบล็อกนี้คือของที่หน้าอื่นยังใช้อยู่ — อย่าลบตามไปโดยคิดว่าเป็นของแดชบอร์ด
@@ -6497,6 +6560,8 @@ function renderAll(){
   /* เครื่องที่นั่งค้างหน้านี้ไว้ ต้องเห็นยอดที่เครื่องอื่นเพิ่งคีย์หลังซิงค์
    * เช็กแท็บก่อนเหมือนสองบรรทัดบน — หน้านี้เดินผ่าน record ทั้งก้อนหนึ่งรอบต่อการวาด */
   if(document.getElementById('view-daily').classList.contains('active')) renderDayTable();
+  /* เหตุผลเดียวกัน — หน้านี้เดินสมุดยอดทั้งก้อน · 🚨 ด่านเช็กแท็บนี้กันหน้าคีย์ยอดช้าลง (G2 ของ INVARIANTS) */
+  if(document.getElementById('view-status').classList.contains('active')) renderStatusReport();
   /* เหตุผลเดียวกับสามบรรทัดบน — หน้านี้เดินผ่าน record ทั้งก้อน × จำนวนวันในช่วง
      ปล่อยให้วิ่งทุกครั้งที่ซิงค์ เครื่องที่ไม่ได้เปิดหน้านี้จะเสียเวลาฟรีทุกรอบ */
   if(document.getElementById('view-wiptrend').classList.contains('active')) renderWipTrend();
@@ -7024,6 +7089,9 @@ document.getElementById('processTable').addEventListener('click', e=>{
 });
 
 document.getElementById('entryDate').addEventListener('change', renderEntryTable);
+/* แท็บสถานะการผลิตรายขั้น — ผูกครั้งเดียวที่กรอบ (แถบถูกวาดใหม่ทุกครั้ง) · ไม่ผูกอะไรที่ #srList จนใบ 5ค */
+document.getElementById('srProcBtns').addEventListener('click', e=>{ const b = e.target.closest('button[data-proc]'); if(b){ srProc = b.dataset.proc; renderStatusReport(); } });
+document.getElementById('srStatus').addEventListener('click', e=>{ const b = e.target.closest('button[data-st]'); if(b){ srStatus = b.dataset.st; renderStatusReport(); } });
 ['dayDate','daySearch','dayWeekFilter','daySubFilter','dayShowAll'].forEach(id=>{
   const el = document.getElementById(id);
   el.addEventListener(id==='daySearch' ? 'input' : 'change', renderDayTable);

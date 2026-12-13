@@ -202,6 +202,40 @@
   #dayProcBtns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
   #dayProcBtns .day-n{font-weight:700;font-size:15px;}
   #dayProcBtns .day-n.zero{font-weight:400;opacity:.55;}
+  /* แท็บสถานะการผลิตรายขั้น (12–13 ธ.ค. 2569) — ทุกกฎอยู่ใต้ #view-status และคลาส sr- (`.pc` `.d` มีในแอปแล้ว)
+     ใบ 2 = โครงและตัวอักษรเท่านั้น สีทั้งหมดมาใบ 3 · ตัวหนังสือ ≥ 14 px ไม่มีเทาจาง · กล่องเป็น div กดไม่ได้ (ไม่มี pointer/hover) */
+  #view-status h2{font-size:18px;font-weight:600;line-height:24px;margin:0 0 16px;}
+  #view-status .btn{font-size:15px;padding:8px 16px;}
+  #view-status .sr-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0;}
+  #view-status .sr-lbl{font-size:14px;font-weight:600;color:#374151;margin-right:8px;}
+  #srStatus{display:inline-flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  #srStatus .btn{border:0;border-right:1px solid var(--border);border-radius:0;}
+  #srStatus .btn:last-child{border-right:0;}
+  #view-status .sr-cnt{margin-left:8px;font-variant-numeric:tabular-nums;}
+  #srList{display:flex;flex-direction:column;gap:12px;}
+  #view-status .sr-empty{padding:28px;text-align:center;font-size:15px;color:#374151;border:1px dashed #c9d0da;border-radius:12px;}
+  #view-status .sr-c{border:1px solid #c9d0da;border-radius:12px;background:#fff;overflow:hidden;}
+  #view-status .sr-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 24px;padding:16px;}
+  #view-status .sr-id{flex:1 1 240px;min-width:0;display:flex;flex-wrap:wrap;gap:4px 24px;font-size:18px;font-weight:600;line-height:26px;color:#1f2937;font-variant-numeric:tabular-nums;}
+  #view-status .sr-tv{white-space:nowrap;}
+  #view-status .sr-nums{display:flex;align-items:flex-start;}
+  #view-status .sr-k{min-width:112px;padding:0 16px;text-align:right;border-left:1px solid rgba(0,0,0,.18);}
+  #view-status .sr-k:first-child{padding-left:0;border-left:0;}
+  #view-status .sr-k:last-child{padding-right:0;}
+  #view-status .sr-k small{display:block;font-size:14px;font-weight:600;line-height:20px;color:#374151;white-space:nowrap;}
+  #view-status .sr-k b{display:block;font-size:20px;font-weight:600;line-height:28px;color:#1f2937;font-variant-numeric:tabular-nums;}
+  #view-status .sr-body{border-top:1px solid rgba(0,0,0,.2);padding:12px 16px 16px;background:#f1f3f6;font-size:15px;color:#1f2937;}
+  #view-status .sr-days{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;}
+  /* ตั้ง font/padding/border/text-align เองครบ ไม่พึ่งค่าตั้งต้นของ div — ใบ 5ค สลับเป็น button แล้วหน้าตาต้องไม่ขยับ */
+  #view-status .sr-d{display:flex;flex-direction:column;width:100px;box-sizing:border-box;margin:0;padding:0;font:inherit;font-size:14px;line-height:20px;
+    color:#1f2937;text-align:center;border:1px solid #c9d0da;border-radius:8px;overflow:hidden;background:#fff;}
+  #view-status .sr-d.zero,#view-status .sr-d.bad{width:auto;min-width:100px;max-width:176px;}
+  #view-status .sr-d.gap,#view-status .sr-d.bad{border-style:dashed;}
+  #view-status .sr-h{display:block;padding:4px 8px;white-space:nowrap;background:#f3f4f6;border-bottom:1px solid rgba(0,0,0,.15);}
+  #view-status .sr-q{display:block;font-size:20px;font-weight:600;line-height:24px;padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+  #view-status .sr-t{display:block;padding:0 8px 8px;overflow-wrap:anywhere;}
+  #view-status .sr-h + .sr-t{padding-top:8px;}
+  #view-status .sr-d.gap .sr-t{padding:10px 8px;}
   #dayTable tfoot td{font-weight:700;background:var(--gray-light);position:sticky;bottom:0;z-index:1;}
   #entryTable .ship-today{font-size:19px;font-weight:700;width:130px;display:inline-block;
     box-sizing:border-box;padding:10px 8px;}
@@ -734,6 +768,17 @@
     <div class="table-wrap">
       <table id="dayTable"></table>
     </div>
+  </div>
+</section>
+
+<!-- ================= TAB: STATUS (สถานะการผลิตรายขั้น) ================= -->
+<!-- ยังไม่มีปุ่มแท็บจนใบ 4 · สีมาใบ 3 · renderStatusReport() ใน app.js วาดสามกล่องข้างใน -->
+<section id="view-status" class="view">
+  <div class="panel">
+    <h2>ยอดของแต่ละ PO ทุกวัน ในขั้นเดียว</h2>
+    <div id="srProcBtns" class="sr-bar"></div>
+    <div class="sr-bar"><span class="sr-lbl">สถานะของขั้นนี้</span><div id="srStatus"></div></div>
+    <div id="srList"></div>
   </div>
 </section>
 
