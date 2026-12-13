@@ -12,11 +12,17 @@
  *
  * ⚠️ ต้องอยู่บนสุดของ app.js และห้ามเรียกอะไรที่ประกาศทีหลัง — ตอนมันทำงาน โค้ดข้างล่างอาจยังไม่ได้รันเลย
  *    อ่าน `data-state-ready` แทน `stateReady` เพราะ let ที่ยังไม่ถึงบรรทัดประกาศ อ่านแล้ว throw ซ้ำ
- * ⚠️ จับเฉพาะ ReferenceError ก่อนโหลดเสร็จ — นั่นคือรูปของ "ไฟล์ขาด" · ข้อผิดพลาดชนิดอื่นหรือหลังโหลดเสร็จ
- *    ไม่ใช่เรื่องที่การโหลดใหม่แก้ได้ และการเด้งโหลดใหม่กลางที่คนกำลังคีย์คือการทำงานหาย */
+ * ⚠️ จับ ReferenceError ก่อนโหลดเสร็จ — นั่นคือรูปของ "ไฟล์ขาด" · หลังโหลดเสร็จไม่จับอะไรเลย
+ *    การเด้งโหลดใหม่กลางที่คนกำลังคีย์คือการทำงานหาย
+ * ⚠️ TypeError จับเฉพาะ "ระหว่างอ่านไฟล์" (ก่อน `scriptsRan`) — รูปของ "HTML ในแคชเก่ากว่าสคริปต์":
+ *    element ใหม่ยังไม่มีในหน้า โค้ดที่ผูก listener ตอนโหลดได้ null แล้วทั้งไฟล์หยุด (Tess #156 รอบ 3 · เจ้าของเคาะ 14 ธ.ค. 2569)
+ *    🚨 ห้ามขยายไปถึงช่วงวาดจอใน openState() — ตรงนั้น TypeError มักมาจากข้อมูลจริงที่มีค่าแปลก
+ *    การโหลดใหม่ไม่ช่วย และจอขาวบังทั้งหน้าแย่กว่าหน้าที่ใช้ได้บางส่วน + toast (ผู้ตรวจ #99) */
 const BOOT_RELOAD_KEY = 'tue_order_tracker_v1:bootReload';
 function bootFailed(err){
-  if(!(err instanceof ReferenceError) || document.documentElement.dataset.stateReady === '1') return;
+  const root = document.documentElement.dataset;
+  if(root.stateReady === '1') return;
+  if(!(err instanceof ReferenceError) && !(err instanceof TypeError && root.scriptsRan !== '1')) return;
   let last = 0;
   try{ last = Number(sessionStorage.getItem(BOOT_RELOAD_KEY)) || 0; }catch(e){ /* อ่านธงไม่ได้ = ถือว่ายังไม่เคยลอง */ }
   if(Date.now() - last > 5*60*1000){
@@ -7581,6 +7587,7 @@ document.getElementById('gsAuto').checked = syncCfg.auto;
 renderSyncBadge();
 if(syncCfg.url && syncCfg.auto){ doSync(); }
 syncIntervalId = setInterval(()=>{ if(syncCfg.url && syncCfg.auto) doSync(); }, 20000);
+document.documentElement.dataset.scriptsRan = '1';   // อ่านไฟล์จบ · หลังจากนี้ TypeError ไม่ใช่เรื่องแคช (bootFailed)
 openState();
 
 
