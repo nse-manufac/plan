@@ -6,6 +6,7 @@
 
 const { test, expect } = require('@playwright/test');
 const { readSaved, waitReady } = require('./app-state');
+const { appHtml, topLevelNames } = require('./app-source');
 
 const APP = '/production_plan_tracker.html';
 const K_STATE = 'tue_order_tracker_v1';
@@ -95,7 +96,8 @@ test('เคอร์เซอร์ตอนเปิด: ใหม่ → เ�
     state.records.find(r => r.id === 'RV').note = NOTE_CLEARED; });
   await openDlg(page, OID);
   expect(await focusedId(page)).toBe('ndClose');
-  await expect(page.locator('#ndOld')).toHaveText('ปิดแล้ว (ข้อมูลเก่า) — เหตุผลก่อนวันนี้ไม่ยกมาแล้ว');
+  await expect(page.locator('#ndOld')).toHaveText(await page.evaluate(() => noteMsgText({ why: 'legacyClosed' })));
+  await expect(page.locator('#ndOld'), 'ต้องบอกทางไปต่อ (Tess #156)').toContainText('ใส่เหตุผลในวันถัดไปแทน');
   await expect(page.locator('#ndNote')).toBeDisabled();
 });
 
@@ -347,4 +349,73 @@ test('ค่าที่ซิงค์มาเป็นตัวเลขห�
   await expect(page.locator('#ndNoteMeta')).toHaveText('บันทึกไว้โดย 4242');
   await expect(page.locator('#ndFixMeta')).toHaveText('บันทึกไว้โดย 99');
   expect(await page.evaluate(() => window.__x)).toBeUndefined();
+});
+
+// ── ข้อสังเกตของ Tess บน #156 (เจ้าของสั่งแก้ในใบนี้) ─────────────────────────────────────
+
+test('แถบยกเลิกไว้ · วันคำปิดเก่า ใช้ข้อความจาก noteMsgText ฉบับเดียว — HTML ไม่มีฉบับที่สอง', async ({ page }) => {
+  const html = appHtml();
+  expect(html, 'แถบยกเลิกไว้ห้ามเขียนข้อความซ้ำใน HTML').not.toContain(VOIDED_MSG);
+  expect(html, 'แถบวันคำปิดเก่าห้ามเขียนข้อความซ้ำใน HTML').not.toContain('เหตุผลก่อนวันนี้ไม่ยกมาแล้ว');
+  await open(page);
+  expect(await page.evaluate(() => [document.getElementById('ndVoided').textContent, document.getElementById('ndOld').textContent]))
+    .toEqual(await page.evaluate(() => [noteMsgText({ why: 'voided' }), noteMsgText({ why: 'legacyClosed' })]));
+});
+
+test('ใส่ชื่อแต่ข้อความว่าง → บอกในหน้าต่าง ไม่ปิดเงียบ (ทั้งสองส่วน)', async ({ page }) => {
+  await open(page, [rec({ orderId: OID2, note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ก' })]);
+  await openDlg(page);
+  await page.fill('#ndNoteBy', 'ผู้กรอก ก');
+  await page.click('#ndSave');
+  await expect(dlg(page)).toBeVisible();
+  await expect(page.locator('#ndNoteMsg')).toHaveText('พิมพ์เหตุผลก่อนบันทึก');
+  await expect(page.locator('#ndFoot')).toHaveText('ยังไม่ได้บันทึก');
+  expect(await focusedId(page)).toBe('ndNote');
+  expect(await recsOf(page)).toEqual([]);
+  await page.click('#ndClose');
+
+  await openDlg(page, OID2);
+  await page.fill('#ndFixBy', 'หัวหน้า ข');
+  await page.click('#ndSave');
+  await expect(dlg(page)).toBeVisible();
+  await expect(page.locator('#ndFixMsg')).toHaveText('พิมพ์วิธีแก้ก่อนบันทึก');
+  expect(await focusedId(page)).toBe('ndFix');
+});
+
+test('ไม่ขวางการล้างค่าเดิม และกดบันทึกโดยไม่แตะอะไรยังปิดเฉย ๆ', async ({ page }) => {
+  await open(page, [rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ก', fixNote: 'เปลี่ยนใบมีด', fixBy: 'หัวหน้า ข' }),
+    rec({ orderId: OID2, note: 'รองาน', noteBy: 'ผู้กรอก ก' })]);
+  await openDlg(page);
+  await page.click('#ndSave');
+  await expect(dlg(page), 'ไม่แตะอะไร = ปิดเฉย ๆ').toBeHidden();
+  await openDlg(page);
+  await page.fill('#ndFix', '');
+  await page.fill('#ndFixBy', 'หัวหน้า ข');
+  await page.click('#ndSave');
+  await expect(dlg(page), 'ล้างวิธีแก้พร้อมพิมพ์ชื่อ = ล้างได้').toBeHidden();
+  expect((await recsOf(page))[0].fixNote).toBe('');
+  await openDlg(page, OID2);
+  await page.fill('#ndNote', '');
+  await page.fill('#ndNoteBy', 'ผู้กรอก ก');
+  await page.click('#ndSave');
+  await expect(dlg(page), 'ล้างเหตุผลพร้อมพิมพ์ชื่อ = ล้างได้').toBeHidden();
+  expect((await recsOf(page, OID2))[0].note).toBe('');
+});
+
+test('ถูกปฏิเสธแล้วพิมพ์ในช่องที่ผิด — คำเตือนใต้ช่องหายไปด้วย ไม่ค้างจนกดบันทึกใหม่', async ({ page }) => {
+  await open(page);
+  await openDlg(page);
+  await page.fill('#ndNote', 'เครื่องเสีย');
+  await page.click('#ndSave');
+  await expect(page.locator('#ndNoteMsg')).toHaveText('ใส่ชื่อผู้กรอกก่อนบันทึก');
+  await page.keyboard.type('ผ');
+  await expect(page.locator('#ndNoteBy')).not.toHaveClass(/bad/);
+  await expect(page.locator('#ndNoteMsg')).toBeHidden();
+});
+
+test('ชื่อระดับบนสุดของหน้าต่างต้องไม่ซ้ำ id ของอิลิเมนต์ (id เป็นชื่อบน window เอง)', async () => {
+  const ids = new Set([...appHtml().matchAll(/id="([^"]+)"/g)].map(m => m[1]));
+  const mine = topLevelNames().filter(n => /^nd[A-Z]|NoteDlg|noteDlg/.test(n.name));
+  expect(mine.length, 'ต้องหาชื่อของหน้าต่างเจอจริง').toBeGreaterThan(5);
+  expect(mine.filter(n => ids.has(n.name)).map(n => n.name)).toEqual([]);
 });

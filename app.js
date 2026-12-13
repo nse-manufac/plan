@@ -2900,7 +2900,8 @@ function noteMsgText(m, typed, fix){   // typed = เหตุผลที่พ
     : m.why === 'fixLong' ? `วิธีแก้ยาวเกิน ${FIX_MAX} ตัวอักษร — ไม่ได้บันทึก`
     : m.why === 'nameLong' ? `ชื่อยาวเกิน ${NAME_MAX} ตัวอักษร — ไม่ได้บันทึก`
     : m.why === 'noName' ? (fix ? 'ใส่ชื่อผู้ลงวิธีแก้ก่อนบันทึก' : 'ใส่ชื่อผู้กรอกก่อนบันทึก')
-    : m.why === 'legacyClosed' ? 'วันนี้เคยปิดเรื่องไว้ (ข้อมูลเก่า) จึงแก้ไม่ได้ — ใส่เหตุผลในวันถัดไปแทน'
+    : m.why === 'legacyClosed' ? 'ปิดแล้ว (ข้อมูลเก่า) — เหตุผลก่อนวันนี้ไม่ยกมาแล้ว · วันนี้แก้ไม่ได้ ใส่เหตุผลในวันถัดไปแทน'
+    : m.why === 'noText' ? (fix ? 'พิมพ์วิธีแก้ก่อนบันทึก' : 'พิมพ์เหตุผลก่อนบันทึก')   // ใส่ชื่อแต่ช่องข้อความว่าง (หน้าต่างตัดสินเอง)
     : m.why === 'noReason' ? 'แถวนี้ไม่มีเหตุผลแล้ว จึงลงวิธีแก้ไม่ได้ — ลบวิธีแก้ให้ว่างแล้วบันทึกได้'
     : 'บันทึกเหตุผลไม่ได้';
 }
@@ -3042,7 +3043,7 @@ function saveEntryNote(orderId, process, date, patch){
 let noteDlgAt = null;
 const ndEl = id => document.getElementById(id), ndDm = d => d.slice(8,10)+'/'+d.slice(5,7);
 const ndVals = () => ({note: ndEl('ndNote').value, noteBy: ndEl('ndNoteBy').value, fixNote: ndEl('ndFix').value, fixBy: ndEl('ndFixBy').value});
-function ndFoot(text, bad){ ndEl('ndFoot').textContent = text; ndEl('ndFoot').classList.toggle('bad', !!bad); }
+function ndSetFoot(text, bad){ ndEl('ndFoot').textContent = text; ndEl('ndFoot').classList.toggle('bad', !!bad); }
 function openNoteDlg(oid, proc = currentProcess, date = ndEl('entryDate').value || todayISO()){
   const o = state.orders.find(x=>x.id===oid), recs = state.records.filter(r=>r.orderId===oid && r.process===proc);
   if(!o || proc === 'shipping') return;   // แถวส่งของไม่มีเหตุผล (ด่านเดียวกับตัวบันทึก)
@@ -3067,7 +3068,7 @@ function openNoteDlg(oid, proc = currentProcess, date = ndEl('entryDate').value 
   ['ndNote','ndNoteBy','ndFix','ndFixBy','ndSave'].forEach(id=>{ ndEl(id).disabled = ro; ndEl(id).classList.remove('bad'); });
   ndEl('ndNoteMsg').hidden = ndEl('ndFixMsg').hidden = true;
   const foot = ro ? '' : `บันทึกแล้วเขียนทับของวันที่ ${ndDm(date)}`, i = lastRenderedOrderIds.indexOf(oid);
-  ndFoot(foot);
+  ndSetFoot(foot);
   noteDlgAt = {oid, proc, date, fixSec, foot, init: ndVals(), escArmed: false, after: i > -1 ? lastRenderedOrderIds.slice(i+1) : []};
   ndEl('noteDlg').classList.add('show');
   document.querySelector('main').inert = true;   // กันคลิกและ Tab หลุดเข้าตารางข้างหลัง
@@ -3090,17 +3091,20 @@ function saveNoteDlg(){
   if(!at || ndEl('ndSave').disabled) return;
   const rc = v.note !== at.init.note || !!one(v.noteBy), fc = at.fixSec && (v.fixNote !== at.init.fixNote || !!one(v.fixBy));
   if(!rc && !fc){ closeNoteDlg(); return; }   // ไม่มีอะไรเปลี่ยน = ไม่สร้าง record
-  const res = saveEntryNote(at.oid, at.proc, at.date, Object.assign({}, rc && {note: v.note, noteBy: v.noteBy}, fc && {fixNote: v.fixNote, fixBy: v.fixBy}));
+  // ใส่ชื่อแต่ข้อความว่าง และไม่ได้ตั้งใจล้างของเดิม → ตัวบันทึกจะคืน "ไม่มีอะไรเปลี่ยน" แล้วหน้าต่างปิดเงียบ ต้องบอกก่อน (Tess #156)
+  const blank = (t, b, i) => !one(t) && !!one(b) && !one(i);
+  const res = rc && blank(v.note, v.noteBy, at.init.note) ? {why:'noText', f:'ndNote'} : fc && blank(v.fixNote, v.fixBy, at.init.fixNote)
+    ? {why:'noText', f:'ndFix'} : saveEntryNote(at.oid, at.proc, at.date, Object.assign({}, rc && {note: v.note, noteBy: v.noteBy}, fc && {fixNote: v.fixNote, fixBy: v.fixBy}));
   ['ndNote','ndNoteBy','ndFix','ndFixBy'].forEach(id=>ndEl(id).classList.remove('bad'));
   ndEl('ndNoteMsg').hidden = ndEl('ndFixMsg').hidden = true;
   if(res.ok){ closeNoteDlg(); if(res.changed){ renderEntryTable(); renderRecordEditor(); renderSyncBadge(); ndBack(at); } return; }
   // ถูกปฏิเสธ: ข้อความในหน้าต่าง ไม่ปิด คำที่พิมพ์อยู่ครบ เคอร์เซอร์ไปช่องที่ผิด · ยกเลิก/ปิดจากเครื่องอื่นระหว่างเปิด → ล็อกปุ่ม
   const f = {long:'ndNote', reserved:'ndNote', fixLong:'ndFix', noReason:'ndFix', noName: rc && one(v.note) && !one(v.noteBy) ? 'ndNoteBy' : 'ndFixBy',
-    nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || 'ndNote';
+    nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || res.f || 'ndNote';
   const fix = f.startsWith('ndFix'), m = ndEl(fix ? 'ndFixMsg' : 'ndNoteMsg');
   if(f === 'ndVoided' || f === 'ndOld'){ ndEl(f).hidden = false; ndEl('ndSave').disabled = true; }
   else { m.textContent = noteMsgText(res, one(v.note), fix); m.hidden = false; ndEl(f).classList.add('bad'); ndEl(f).focus(); }
-  ndFoot('ยังไม่ได้บันทึก', true);
+  ndSetFoot('ยังไม่ได้บันทึก', true);
 }
 ndEl('noteDlg').addEventListener('keydown', e=>{
   const at = noteDlgAt, v = ndVals();
@@ -3108,7 +3112,7 @@ ndEl('noteDlg').addEventListener('keydown', e=>{
   if(e.key === 'Escape'){   // พิมพ์ค้าง: ครั้งแรกเตือน ครั้งที่สองปิดโดยไม่บันทึก (ข้อ 58)
     e.preventDefault();
     if(at.escArmed || Object.keys(v).every(k=>v[k] === at.init[k])) return closeNoteDlg();
-    at.escArmed = true; ndFoot('ที่พิมพ์ไว้ยังไม่ได้บันทึก — กด Esc อีกครั้งเพื่อปิด', true);
+    at.escArmed = true; ndSetFoot('ที่พิมพ์ไว้ยังไม่ได้บันทึก — กด Esc อีกครั้งเพื่อปิด', true);
   } else if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)){
     e.preventDefault(); saveNoteDlg();   // Enter ในช่องไหนก็ได้ = บันทึก · ระหว่าง IME ยังไม่ยืนยันตัวอักษรไม่นับ (ข้อ 57)
   } else if(e.key === 'Tab'){   // วน Tab อยู่ในหน้าต่าง
@@ -3120,13 +3124,14 @@ ndEl('noteDlg').addEventListener('keydown', e=>{
 ndEl('noteDlg').addEventListener('input', e=>{
   // วิธีแก้ขึ้นบรรทัดไม่ได้ — ข้อความที่วางหลายบรรทัดถูกต่อเป็นบรรทัดเดียว (ช่องบรรทัดเดียวเบราว์เซอร์ทำให้เอง)
   if(/\n/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*\r?\n\s*/g, ' ');
-  e.target.classList.remove('bad');
-  if(noteDlgAt && noteDlgAt.escArmed){ noteDlgAt.escArmed = false; ndFoot(noteDlgAt.foot); }   // พิมพ์ต่อ = นับ Esc ใหม่
+  if(e.target.classList.contains('bad')){ e.target.classList.remove('bad'); ndEl(e.target.id.startsWith('ndFix') ? 'ndFixMsg' : 'ndNoteMsg').hidden = true; }   // ล้างคำเตือนด้วย (Tess #156)
+  if(noteDlgAt && noteDlgAt.escArmed){ noteDlgAt.escArmed = false; ndSetFoot(noteDlgAt.foot); }   // พิมพ์ต่อ = นับ Esc ใหม่
 });
 // คลิกพื้นหลังไม่ปิด และไม่ดึงโฟกัสออกจากช่องที่พิมพ์อยู่ (ข้อ 7)
 ndEl('noteDlg').addEventListener('mousedown', e=>{ if(e.target.id === 'noteDlg') e.preventDefault(); });
 ndEl('ndClose').addEventListener('click', closeNoteDlg);
 ndEl('ndSave').addEventListener('click', saveNoteDlg);
+ndEl('ndVoided').textContent = noteMsgText({why:'voided'}); ndEl('ndOld').textContent = noteMsgText({why:'legacyClosed'});   // ฉบับเดียว ห้ามเขียนซ้ำใน HTML
 
 /* ---------- Render: ยอดคงคลัง FG ---------- */
 
