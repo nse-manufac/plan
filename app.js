@@ -2893,10 +2893,15 @@ function noteLook(s){
 }
 
 /** ข้อความใต้ช่องเหตุผลของแถวที่ถูกปฏิเสธ · ข้อความ voided คือข้อความเดิมของ toast ทุกตัวอักษร (ย้ายแค่ที่) */
-function noteMsgText(m){
+function noteMsgText(m, typed, fix){   // typed = เหตุผลที่พิมพ์ (หน้าต่าง) · fix = ส่วนวิธีแก้ · ใบ 5 ถอดตารางแล้วต้องคงตัวนี้
   return m.why === 'voided' ? 'รายการของวันนี้ถูกยกเลิกไว้ — ถ้าต้องการใช้อีกครั้ง ให้คีย์ยอดทับก่อน'
-    : m.why === 'reserved' ? 'คำนี้ระบบใช้บอกที่มาของยอด — พิมพ์คำอื่น'
+    : m.why === 'reserved' ? (String(typed).trim() === NOTE_CLEARED ? 'คำนี้ใช้ไม่ได้ — พิมพ์คำอื่น' : 'คำนี้ระบบใช้บอกที่มาของยอด — พิมพ์คำอื่น')
     : m.why === 'long' ? `ยาวเกิน ${NOTE_MAX} ตัวอักษร — ไม่ได้บันทึก`
+    : m.why === 'fixLong' ? `วิธีแก้ยาวเกิน ${FIX_MAX} ตัวอักษร — ไม่ได้บันทึก`
+    : m.why === 'nameLong' ? `ชื่อยาวเกิน ${NAME_MAX} ตัวอักษร — ไม่ได้บันทึก`
+    : m.why === 'noName' ? (fix ? 'ใส่ชื่อผู้ลงวิธีแก้ก่อนบันทึก' : 'ใส่ชื่อผู้กรอกก่อนบันทึก')
+    : m.why === 'legacyClosed' ? 'วันนี้เคยปิดเรื่องไว้ (ข้อมูลเก่า) จึงแก้ไม่ได้ — ใส่เหตุผลในวันถัดไปแทน'
+    : m.why === 'noReason' ? 'แถวนี้ไม่มีเหตุผลแล้ว จึงลงวิธีแก้ไม่ได้ — ลบวิธีแก้ให้ว่างแล้วบันทึกได้'
     : 'บันทึกเหตุผลไม่ได้';
 }
 
@@ -3029,6 +3034,99 @@ function saveEntryNote(orderId, process, date, patch){
   doSync();
   return {ok:true, changed:true, redraw:true};   // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
 }
+
+/* ---------- หน้าต่างเหตุผล + ลงชื่อ + วิธีแก้รายวัน (13 ธ.ค. 2569 · ใบ 2/5 ส่วนกรอก) ----------
+ * HTML คงที่ `#noteDlg` นอก `<main>` — ตารางถูกเขียนทับทุกรอบซิงค์ อยู่ในนั้นแล้วหายกลางที่พิมพ์ (เกณฑ์ข้อ 9)
+ * ยังไม่มีทางเปิดจากตาราง (ใบ 5 ต่อปุ่มในเซลล์) · ⚠️ ถือ `oid proc date` ของตอนเปิด ห้ามอ่าน `currentProcess`
+ * หรือ `#entryDate` ตอนบันทึก · สถานะอยู่ใน `noteDlgAt` ไม่ลง `state` (E1) · ชื่อตัวแปรห้ามซ้ำ id ของอิลิเมนต์ */
+let noteDlgAt = null;
+const ndEl = id => document.getElementById(id), ndDm = d => d.slice(8,10)+'/'+d.slice(5,7);
+const ndVals = () => ({note: ndEl('ndNote').value, noteBy: ndEl('ndNoteBy').value, fixNote: ndEl('ndFix').value, fixBy: ndEl('ndFixBy').value});
+function ndFoot(text, bad){ ndEl('ndFoot').textContent = text; ndEl('ndFoot').classList.toggle('bad', !!bad); }
+function openNoteDlg(oid, proc = currentProcess, date = ndEl('entryDate').value || todayISO()){
+  const o = state.orders.find(x=>x.id===oid), recs = state.records.filter(r=>r.orderId===oid && r.process===proc);
+  if(!o || proc === 'shipping') return;   // แถวส่งของไม่มีเหตุผล (ด่านเดียวกับตัวบันทึก)
+  const rec = recs.find(r=>r.date===date), live = rec && !rec.voided ? rec : null;
+  const s = f => String(live && live[f]!=null ? live[f] : '').trim(), by = v => v ? 'บันทึกไว้โดย '+v : 'ไม่ได้ลงชื่อไว้';
+  const legacy = s('note') === NOTE_CLEARED, own = legacy ? '' : s('note'), ro = !!(rec && rec.voided) || legacy;
+  const c = own || legacy ? null : buildCarryIndex(recs, date)[oid+'|'+proc];
+  const carry = c && c.note.trim() !== NOTE_CLEARED ? c : null;   // ค่า String() ทุกตัวลง textContent เท่านั้น (G3)
+  ndEl('ndTitle').textContent = `${o.poNo} · ${o.pn}`;
+  ndEl('ndSub').textContent = `${PROCESS_LABELS[proc] || proc} · วันที่ ${ndDm(date)}/${+date.slice(0,4)+543}`;   // พ.ศ. ตามข้อความของ Mira
+  ndEl('ndVoided').hidden = !(rec && rec.voided); ndEl('ndOld').hidden = !legacy; ndEl('ndCarry').hidden = !carry;
+  ndEl('ndCarry').textContent = carry ? `↩ ยกมาตั้งแต่ ${ndDm(carry.date)} · ${carry.note.trim()} · ` + (String((recs.find(r=>
+    !r.voided && r.date===carry.date) || {}).noteBy || '').trim() || 'ไม่ได้ลงชื่อไว้') : '';
+  ndEl('ndNoteLbl').textContent = `เหตุผลของวันที่ ${ndDm(date)}`; ndEl('ndFixLbl').textContent = `วิธีแก้ไขของวันที่ ${ndDm(date)}`;
+  ndEl('ndNote').placeholder = carry ? 'พิมพ์ถ้าจะเปลี่ยนเหตุผล' : 'พิมพ์เหตุผล';
+  ndEl('ndNote').value = own; ndEl('ndFix').value = s('fixNote');
+  ndEl('ndNoteBy').value = ndEl('ndFixBy').value = '';   // 🚨 ช่องชื่อว่างทุกครั้ง ไม่เติมให้เอง (เจ้าของสั่ง 13 ธ.ค. 2569)
+  ndEl('ndNoteMeta').textContent = own ? by(s('noteBy')) : ''; ndEl('ndFixMeta').textContent = s('fixNote') ? by(s('fixBy')) : '';
+  // ส่วนวิธีแก้โผล่เมื่อมีเหตุผลที่บันทึกแล้ว (ข้อ 19 59) · หรือวันนั้นมีวิธีแก้ค้างทั้งที่ไม่มีเหตุผลแล้ว — ให้ล้างได้
+  const fixSec = !ro && !!(own || carry || s('fixNote'));
+  ndEl('ndFixSec').hidden = !fixSec;
+  ['ndNote','ndNoteBy','ndFix','ndFixBy','ndSave'].forEach(id=>{ ndEl(id).disabled = ro; ndEl(id).classList.remove('bad'); });
+  ndEl('ndNoteMsg').hidden = ndEl('ndFixMsg').hidden = true;
+  const foot = ro ? '' : `บันทึกแล้วเขียนทับของวันที่ ${ndDm(date)}`, i = lastRenderedOrderIds.indexOf(oid);
+  ndFoot(foot);
+  noteDlgAt = {oid, proc, date, fixSec, foot, init: ndVals(), escArmed: false, after: i > -1 ? lastRenderedOrderIds.slice(i+1) : []};
+  ndEl('noteDlg').classList.add('show');
+  document.querySelector('main').inert = true;   // กันคลิกและ Tab หลุดเข้าตารางข้างหลัง
+  // เคอร์เซอร์ (§11): อ่านอย่างเดียว → ปุ่มปิด · มีเหตุผลปัจจุบัน → วิธีแก้ · ยังไม่มี → เหตุผล
+  ndEl(ro ? 'ndClose' : own || carry ? 'ndFix' : 'ndNote').focus();
+}
+function closeNoteDlg(){   // ถอด inert ก่อนคืนโฟกัส — ของใน inert รับโฟกัสไม่ได้
+  const at = noteDlgAt;
+  if(at){ noteDlgAt = null; ndEl('noteDlg').classList.remove('show'); document.querySelector('main').inert = false; ndBack(at); }
+}
+/** คืนโฟกัสให้ช่องของแถวเดิม (หาใหม่ — ตารางอาจถูกวาดใหม่) · แถวหายแล้วถอยไปแถวถัดไป แล้ว `#entryDate` · ห้ามตก BODY */
+function ndBack(at){
+  const id = [at.oid].concat(at.after).find(x=>noteInputOf(x));
+  (id != null ? noteInputOf(id) : ndEl('entryDate')).focus({preventScroll:true});
+}
+/** ปุ่มบันทึกปุ่มเดียว — ส่งเฉพาะส่วนที่เปลี่ยน · พิมพ์ชื่อลงช่องของส่วนไหน = ส่วนนั้นเปลี่ยน (แก้ชื่อที่ลงผิด)
+ *  ⚠️ ส่วนเหตุผลต้องส่ง `noteBy` ทุกครั้ง — ตัวบันทึกแยกทางหน้าต่างจากช่องเลือกด้วยรูปของ patch (Tess #154) */
+function saveNoteDlg(){
+  const at = noteDlgAt, v = ndVals(), one = x => x.trim();
+  if(!at || ndEl('ndSave').disabled) return;
+  const rc = v.note !== at.init.note || !!one(v.noteBy), fc = at.fixSec && (v.fixNote !== at.init.fixNote || !!one(v.fixBy));
+  if(!rc && !fc){ closeNoteDlg(); return; }   // ไม่มีอะไรเปลี่ยน = ไม่สร้าง record
+  const res = saveEntryNote(at.oid, at.proc, at.date, Object.assign({}, rc && {note: v.note, noteBy: v.noteBy}, fc && {fixNote: v.fixNote, fixBy: v.fixBy}));
+  ['ndNote','ndNoteBy','ndFix','ndFixBy'].forEach(id=>ndEl(id).classList.remove('bad'));
+  ndEl('ndNoteMsg').hidden = ndEl('ndFixMsg').hidden = true;
+  if(res.ok){ closeNoteDlg(); if(res.changed){ renderEntryTable(); renderRecordEditor(); renderSyncBadge(); ndBack(at); } return; }
+  // ถูกปฏิเสธ: ข้อความในหน้าต่าง ไม่ปิด คำที่พิมพ์อยู่ครบ เคอร์เซอร์ไปช่องที่ผิด · ยกเลิก/ปิดจากเครื่องอื่นระหว่างเปิด → ล็อกปุ่ม
+  const f = {long:'ndNote', reserved:'ndNote', fixLong:'ndFix', noReason:'ndFix', noName: rc && one(v.note) && !one(v.noteBy) ? 'ndNoteBy' : 'ndFixBy',
+    nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || 'ndNote';
+  const fix = f.startsWith('ndFix'), m = ndEl(fix ? 'ndFixMsg' : 'ndNoteMsg');
+  if(f === 'ndVoided' || f === 'ndOld'){ ndEl(f).hidden = false; ndEl('ndSave').disabled = true; }
+  else { m.textContent = noteMsgText(res, one(v.note), fix); m.hidden = false; ndEl(f).classList.add('bad'); ndEl(f).focus(); }
+  ndFoot('ยังไม่ได้บันทึก', true);
+}
+ndEl('noteDlg').addEventListener('keydown', e=>{
+  const at = noteDlgAt, v = ndVals();
+  if(!at) return;
+  if(e.key === 'Escape'){   // พิมพ์ค้าง: ครั้งแรกเตือน ครั้งที่สองปิดโดยไม่บันทึก (ข้อ 58)
+    e.preventDefault();
+    if(at.escArmed || Object.keys(v).every(k=>v[k] === at.init[k])) return closeNoteDlg();
+    at.escArmed = true; ndFoot('ที่พิมพ์ไว้ยังไม่ได้บันทึก — กด Esc อีกครั้งเพื่อปิด', true);
+  } else if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)){
+    e.preventDefault(); saveNoteDlg();   // Enter ในช่องไหนก็ได้ = บันทึก · ระหว่าง IME ยังไม่ยืนยันตัวอักษรไม่นับ (ข้อ 57)
+  } else if(e.key === 'Tab'){   // วน Tab อยู่ในหน้าต่าง
+    const f = [...ndEl('noteDlg').querySelectorAll('input,textarea,button')].filter(x=>!x.disabled && x.offsetParent);
+    const i = f.indexOf(document.activeElement);
+    if(e.shiftKey ? i <= 0 : i === f.length - 1){ e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+  }
+});
+ndEl('noteDlg').addEventListener('input', e=>{
+  // วิธีแก้ขึ้นบรรทัดไม่ได้ — ข้อความที่วางหลายบรรทัดถูกต่อเป็นบรรทัดเดียว (ช่องบรรทัดเดียวเบราว์เซอร์ทำให้เอง)
+  if(/\n/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*\r?\n\s*/g, ' ');
+  e.target.classList.remove('bad');
+  if(noteDlgAt && noteDlgAt.escArmed){ noteDlgAt.escArmed = false; ndFoot(noteDlgAt.foot); }   // พิมพ์ต่อ = นับ Esc ใหม่
+});
+// คลิกพื้นหลังไม่ปิด และไม่ดึงโฟกัสออกจากช่องที่พิมพ์อยู่ (ข้อ 7)
+ndEl('noteDlg').addEventListener('mousedown', e=>{ if(e.target.id === 'noteDlg') e.preventDefault(); });
+ndEl('ndClose').addEventListener('click', closeNoteDlg);
+ndEl('ndSave').addEventListener('click', saveNoteDlg);
 
 /* ---------- Render: ยอดคงคลัง FG ---------- */
 
