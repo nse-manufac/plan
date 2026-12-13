@@ -116,5 +116,6 @@ test('ตารางอื่นที่หัวตารางตรงก�
   expect(back.deviceName, 'ชื่อเครื่องต้องถูกเติมให้เหมือนเดิม').toBe('เครื่อง ก');
   expect(back.voided).toBe(false);
   expect(sheet.rows[0]).toEqual(['id', 'date', 'orderId', 'process', 'qty', 'note',
-    'deviceName', 'createdAt', 'updatedAt', 'voided', 'batchId']);
+    'deviceName', 'createdAt', 'updatedAt', 'voided', 'batchId',
+    'noteBy', 'fixNote', 'fixBy']);   // ต่อท้าย 13 ธ.ค. 2569 (หน้าต่างเหตุผล) — ต่อท้ายเท่านั้น ห้ามแทรก
 });

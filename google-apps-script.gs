@@ -60,7 +60,9 @@ const TOKEN = 'CHANGE-ME-1234';   // ⚠️ ต้องเปลี่ยน �
 const ORDER_COLS  = ['id','week','poNo','pn','subName','osc','pc','orderQty','orderDate',
   'planWinding','planAssembly','planInspection','status','importedAt','updatedAt',
   'planSupport','voided'];
-const RECORD_COLS = ['id','date','orderId','process','qty','note','deviceName','createdAt','updatedAt','voided','batchId'];
+// noteBy fixNote fixBy = ชื่อผู้กรอกเหตุผล · วิธีแก้ของวันนั้น · ชื่อผู้ลงวิธีแก้ (13 ธ.ค. 2569 · ต่อท้ายเท่านั้น)
+const RECORD_COLS = ['id','date','orderId','process','qty','note','deviceName','createdAt','updatedAt','voided','batchId',
+  'noteBy','fixNote','fixBy'];
 
 // ใบส่งสินค้า FM-ST-07 — หนึ่งแถว = หนึ่งบรรทัดบนใบ ไม่ใช่หนึ่งใบ
 // ไม่มีคอลัมน์ qty เพราะมันคือ perBox*boxes+remainder อยู่แล้ว เก็บสองที่เมื่อไหร่ก็ไม่ตรงกันเมื่อนั้น
@@ -89,7 +91,10 @@ const DELIVERYLOG_COLS = ['id','no','date','unit','week','groups','lines','qty',
 // ⚠️ เครื่องที่ยังใช้แอปรุ่นเก่าไม่รู้จักคอลัมน์ตัวแก้มือ cleanForPush ของมันจึงไม่ส่งช่องพวกนี้
 //    ถ้าไม่กันไว้ toRow จะเขียนค่าว่างทับ — ยอดที่หัวหน้าแก้มือไว้หายเงียบ ๆ ทุกครั้งที่เครื่องนั้นซิงค์แถวนั้น
 //    แอปรุ่นใหม่ที่ตั้งใจยกเลิกการแก้ต้องส่งค่าว่าง ('' หรือ null) มาตรง ๆ ไม่ใช่ละช่องไว้
-var KEEP_IF_ABSENT = { DeltaWip: ['wipOverride', 'overrideNote', 'overrideBy', 'overrideAt'] };
+// ⚠️ Records: สามช่องของหน้าต่างเหตุผล (13 ธ.ค. 2569) — แอปรุ่นก่อนไม่รู้จัก ถ้าไม่กันไว้วิธีแก้หายเงียบ
+//    ทุกครั้งที่เครื่องนั้นคีย์ยอดแถวเดียวกัน · ไม่ใส่ note เพราะแอปทุกรุ่นส่งมันมาเสมอ
+var KEEP_IF_ABSENT = { DeltaWip: ['wipOverride', 'overrideNote', 'overrideBy', 'overrideAt'],
+                       Records: ['noteBy', 'fixNote', 'fixBy'] };
 
 // ⚠️ เพิ่มตารางใหม่ ต้องเติมให้ครบทั้งสี่ที่ในไฟล์นี้ + setupSheets()
 //    ตกหล่นที่ไหนที่หนึ่งจะไม่มี error แต่ข้อมูลคอลัมน์นั้นจะหายเงียบ ๆ ทุกครั้งที่ซิงค์
@@ -139,7 +144,7 @@ var TEXT_COLS = { DeliveryLog: ['no', 'week'] };
  * ⚠️ เติมเฉพาะค่าชนิด string · ตัวเลข/boolean ที่ส่งมาเขียนตามเดิม (แอปส่ง note เป็นข้อความเสมอ)
  * ⚠️ ไม่ได้ใส่ note ใน TEXT_COLS ด้วย เพราะ ' อย่างเดียวพอแล้วตามผลทดลอง และไม่ต้องเสีย setNumberFormat ทุก push
  * ⚠️ ค่าเก่าที่อยู่ในชีตแล้วไม่ถูกแตะ — มีผลเฉพาะแถวที่ถูก push หลัง deploy */
-var QUOTE_COLS = { Records: ['note'] };
+var QUOTE_COLS = { Records: ['note', 'noteBy', 'fixNote', 'fixBy'] };   // ชื่อกับวิธีแก้ก็พิมพ์เองทุกตัวอักษร
 
 // ═══════════ จุดเข้า ═══════════
 function doGet(e)  { return handle(e, {}); }
@@ -386,6 +391,12 @@ function doPushRows(table, rows, device) {
       if (!r.id) continue;
       r.updatedAt = stamp;
       var atRow = index[String(r.id)];
+      /* Records: แถวที่ไม่ส่ง noteBy มา (แอปรุ่นก่อน) แต่เปลี่ยน note → ล้างชื่อเดิม ไม่คงไว้ด้วย keep
+         ไม่งั้นเหตุผลที่คนอื่นเลือกจากหน้ารุ่นเก่าจะขึ้นว่า "บันทึกไว้โดย" คนที่ไม่ได้เขียนมัน */
+      if (atRow && existing.length && table === 'Records' && r.noteBy === undefined) {   // existing อ่านมาเพราะ keep ของ Records
+        var ni = head.indexOf('note');
+        if (ni >= 0 && String(r.note == null ? '' : r.note) !== String(existing[atRow - 2][ni])) r.noteBy = '';
+      }
       if (atRow && keep.length) {
         for (var q = 0; q < keep.length; q++) {
           var hi = head.indexOf(keep[q]);
