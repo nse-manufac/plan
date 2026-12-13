@@ -486,3 +486,59 @@ test('คอลัมน์ที่ไม่อยู่ใน QUOTE_COLS ต�
     }
   }
 });
+
+/* ── สามช่องของหน้าต่างเหตุผล (13 ธ.ค. 2569): noteBy · fixNote · fixBy ──────────────────────
+ *
+ * ความเสี่ยงสูงสุดของชุดนี้คือเครื่องที่ยังเปิดแอปรุ่นก่อน — cleanForPush ของมันไม่รู้จักสามช่องนี้
+ * จึงไม่ส่งมาเลย (ไม่ใช่ส่งค่าว่าง) · ถ้า .gs เขียนว่างทับ วิธีแก้ที่หัวหน้าลงไว้หายเงียบทุกครั้งที่เครื่องนั้น
+ * คีย์ยอดแถวเดียวกัน · ชื่อและข้อความทั้งหมดเป็นของสมมติ */
+const NOTE3 = { noteBy: 'ผู้กรอกสมมติ', fixNote: 'เปลี่ยนใบมีดแล้ว', fixBy: 'หัวหน้าสมมติ' };
+
+test('Records (ก) — แถวจากแอปรุ่นก่อนไม่มีสามช่องใหม่ ทับแถวที่มีแล้ว ค่าเดิมต้องอยู่ครบ', async () => {
+  const { api } = loadGs();
+  api.doPushRows('Records', [Object.assign(REC('F1', 'เครื่องเสีย'), NOTE3)], 'ใหม่');
+  api.doPushRows('Records', [Object.assign(REC('F1', 'เครื่องเสีย'), { qty: 120 })], 'เก่า');   // รุ่นก่อน
+  const row = api.doPullRows('Records', '').rows[0];
+  expect(row.qty, 'ยอดอัปเดตตามปกติ').toBe(120);
+  expect(row.noteBy, 'ชื่อผู้กรอกเหตุผลต้องยังอยู่').toBe(NOTE3.noteBy);
+  expect(row.fixNote, 'วิธีแก้ต้องยังอยู่').toBe(NOTE3.fixNote);
+  expect(row.fixBy, 'ชื่อผู้ลงวิธีแก้ต้องยังอยู่').toBe(NOTE3.fixBy);
+});
+
+test('Records (ข) — แอปรุ่นใหม่ส่ง \'\' มาตรง ๆ ต้องล้างได้ทั้งสามช่อง', async () => {
+  const { api } = loadGs();
+  api.doPushRows('Records', [Object.assign(REC('F1', 'เครื่องเสีย'), NOTE3)], 'ใหม่');
+  api.doPushRows('Records', [Object.assign(REC('F1', ''), { noteBy: '', fixNote: '', fixBy: '' })], 'ใหม่');
+  const row = api.doPullRows('Records', '').rows[0];
+  expect([row.note, row.noteBy, row.fixNote, row.fixBy]).toEqual(['', '', '', '']);
+});
+
+test('Records (ค) — แถวไม่มี noteBy แต่ note เปลี่ยน → ชื่อเดิมถูกล้าง · note เท่าเดิม → ชื่อคงอยู่', async () => {
+  /* เครื่องที่ค้างหน้ารุ่นเก่ายังเปลี่ยนเหตุผลผ่านช่องเลือกได้ · ถ้าคงชื่อไว้ หน้าต่างจะบอกว่าเหตุผลนั้น
+   * "บันทึกไว้โดย" คนที่ไม่ได้เขียนมัน · วิธีแก้ไม่เกี่ยวกับกฎนี้ ต้องอยู่ต่อทั้งสองกรณี */
+  const { api } = loadGs();
+  api.doPushRows('Records', [Object.assign(REC('F1', 'เครื่องเสีย'), NOTE3),
+    Object.assign(REC('F2', 'เครื่องเสีย'), NOTE3)], 'ใหม่');
+  api.doPushRows('Records', [REC('F1', 'คนไม่พอ'), Object.assign(REC('F2', 'เครื่องเสีย'), { qty: 30 })], 'เก่า');
+  const rows = api.doPullRows('Records', '').rows;
+  const f1 = rows.find(r => r.id === 'F1'), f2 = rows.find(r => r.id === 'F2');
+  expect(f1.note).toBe('คนไม่พอ');
+  expect(f1.noteBy, 'เหตุผลเปลี่ยนจากแอปรุ่นก่อน ชื่อเดิมต้องไม่ติดไปกับเหตุผลใหม่').toBe('');
+  expect([f1.fixNote, f1.fixBy], 'วิธีแก้ต้องไม่ถูกแตะ').toEqual([NOTE3.fixNote, NOTE3.fixBy]);
+  expect(f2.noteBy, 'เหตุผลเท่าเดิม ชื่อต้องคงอยู่').toBe(NOTE3.noteBy);
+  // แอปรุ่นใหม่ส่ง noteBy มาเอง → ใช้ค่าที่ส่งมา ไม่ล้าง
+  api.doPushRows('Records', [Object.assign(REC('F2', 'รองาน'), { noteBy: 'อีกคนสมมติ' })], 'ใหม่');
+  expect(api.doPullRows('Records', '').rows.find(r => r.id === 'F2').noteBy).toBe('อีกคนสมมติ');
+});
+
+test('Records (ง) — ข้อความเสี่ยงในสามช่องใหม่ push แล้ว pull ได้สตริงเดิมตรงตัว', async () => {
+  const { api } = loadGs();
+  const cases = ['0123', '=1+1', "'นำหน้า", '1,234', 'TRUE'];
+  api.doPushRows('Records', cases.map((v, i) =>
+    Object.assign(REC('G' + i, 'เครื่องเสีย'), { noteBy: v, fixNote: v, fixBy: v })), 'ใหม่');
+  const got = api.doPullRows('Records', '').rows;
+  cases.forEach((v, i) => {
+    const r = got.find(x => x.id === 'G' + i);
+    expect([r.noteBy, r.fixNote, r.fixBy], `ค่า ${JSON.stringify(v)} เพี้ยนระหว่างซิงค์`).toEqual([v, v, v]);
+  });
+});

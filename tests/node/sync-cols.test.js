@@ -44,7 +44,8 @@ const FROZEN = {
     'planWinding', 'planAssembly', 'planInspection', 'status', 'importedAt', 'updatedAt',
     'planSupport', 'voided'],
   Records: ['id', 'date', 'orderId', 'process', 'qty', 'note', 'deviceName',
-    'createdAt', 'updatedAt', 'voided', 'batchId'],
+    'createdAt', 'updatedAt', 'voided', 'batchId',
+    'noteBy', 'fixNote', 'fixBy'],   // ต่อท้าย 13 ธ.ค. 2569 — หน้าต่างเหตุผล (ชื่อผู้กรอก · วิธีแก้ · ชื่อผู้ลงวิธีแก้)
   DeliveryNotes: ['id', 'date', 'unit', 'orderId', 'pn', 'perBox', 'boxes', 'remainder',
     'remark', 'billNo', 'deviceName', 'createdAt', 'updatedAt', 'voided'],
   DeltaWip: ['id', 'orderId', 'week', 'wip', 'fileName', 'deviceName', 'createdAt', 'updatedAt',

@@ -166,7 +166,7 @@ test('แถวส่งของต้องไม่มีช่องเล�
     'แถวส่งของห้ามมีช่องเลือกเหตุผล').toBe(0);
 
   // ชั้นที่สอง — เรียกตัวบันทึกตรง ๆ ก็ต้องไม่เขียน
-  const res = await page.evaluate(([oid, d]) => saveEntryNote(oid, 'เครื่องเสีย', d), [OID, DATE]);
+  const res = await page.evaluate(([oid, d]) => saveEntryNote(oid, 'shipping', d, { note: 'เครื่องเสีย' }), [OID, DATE]);
   expect(res, 'ต้องบอกผู้เรียกว่าถูกปฏิเสธเพราะเป็นขั้นส่งของ').toEqual({ ok: false, why: 'ship' });
   await page.waitForTimeout(200);
   const rows = await liveRec(page, 'shipping');
@@ -623,25 +623,25 @@ test('คำปิดที่ติดช่องว่างมาจาก�
 
 test('ตัวบันทึกรับข้อความที่พิมพ์เอง — ตัดช่องว่างหัวท้าย และบอกว่าต้องวาดใหม่ไหมตามสถานะ', async ({ page }) => {
   await open(page, []);
-  const save = v => page.evaluate(([oid, v, d]) => saveEntryNote(oid, v, d), [OID, v, DATE]);
+  const save = v => page.evaluate(([oid, v, d]) => saveEntryNote(oid, 'winding', d, { note: v }), [OID, v, DATE]);
 
   expect(await save('  รอไฟ 3 ชม.  '), 'แถวยังไม่มี record → เกิด record ยอด 0 (คำตัดสิน 27 ต.ค.) ต้องวาดใหม่')
-    .toEqual({ ok: true, redraw: true });
+    .toEqual({ ok: true, changed: true, redraw: true });
   let rows = await liveRec(page);
   expect(rows.length).toBe(1);
   expect(rows[0].note, 'ต้องตัดช่องว่างหัวท้ายก่อนบันทึก').toBe('รอไฟ 3 ชม.');
   expect(Number(rows[0].qty), 'ยอดต้องเป็น 0').toBe(0);
 
-  expect(await save('รอไฟ 3 ชม. '), 'ค่าเดิม (ต่างแค่ช่องว่าง) = ไม่เขียน ไม่วาด').toEqual({ ok: true, redraw: false });
+  expect(await save('รอไฟ 3 ชม. '), 'ค่าเดิม (ต่างแค่ช่องว่าง) = ไม่เขียน ไม่วาด').toEqual({ ok: true, changed: false, redraw: false });
   /* ⚠️ ตราบที่ยังเป็นช่องเลือก ค่าเดิมนอกรายการต้องวาดใหม่เสมอ — ตัวเลือก "(ค่าเดิม)" ต้องหาย
    *    (ข้อ "เปลี่ยนจากค่าเดิมนอกรายการ…" ข้างบน) · ใบที่เปลี่ยนเป็นช่องพิมพ์จะถอดเงื่อนไขนี้ แล้วข้อนี้ต้องแก้ตาม */
-  expect(await save('เครื่องเสีย'), 'ค่าเดิมนอกรายการ → คำในรายการ: ยังต้องวาดใหม่').toEqual({ ok: true, redraw: true });
-  expect(await save('คนไม่พอ'), 'ข้อความ → ข้อความ: สถานะไม่เปลี่ยน ไม่ต้องวาด').toEqual({ ok: true, redraw: false });
+  expect(await save('เครื่องเสีย'), 'ค่าเดิมนอกรายการ → คำในรายการ: ยังต้องวาดใหม่').toEqual({ ok: true, changed: true, redraw: true });
+  expect(await save('คนไม่พอ'), 'ข้อความ → ข้อความ: เขียนแล้ว แต่สถานะไม่เปลี่ยน ไม่ต้องวาด').toEqual({ ok: true, changed: true, redraw: false });
   expect((await liveRec(page))[0].note).toBe('คนไม่พอ');
 
   const closed = await page.evaluate(() => NOTE_CLEARED);
-  expect(await save(closed), 'ข้อความ → คำปิด: สถานะเปลี่ยน ต้องวาดใหม่').toEqual({ ok: true, redraw: true });
-  expect(await save(''), 'คำปิด → ว่าง: ป้ายสืบทอดต้องกลับมา ต้องวาดใหม่').toEqual({ ok: true, redraw: true });
+  expect(await save(closed), 'ข้อความ → คำปิด: สถานะเปลี่ยน ต้องวาดใหม่').toEqual({ ok: true, changed: true, redraw: true });
+  expect(await save(''), 'คำปิด → ว่าง: ป้ายสืบทอดต้องกลับมา ต้องวาดใหม่').toEqual({ ok: true, changed: true, redraw: true });
   rows = await liveRec(page);
   expect(rows.length, 'B1 — ล้างแล้ว record ยอด 0 ยังอยู่').toBe(1);
   expect(rows[0].note).toBe('');
@@ -651,7 +651,7 @@ test('เรียกตัวบันทึกตรงด้วยข้อ�
   /* บนจอไปไม่ถึง เพราะช่องพิมพ์จะมี maxlength · ด่านนี้กันทางที่เรียกฟังก์ชันตรง (เกณฑ์ 10) */
   await open(page, [rec({ note: 'เครื่องเสีย' })]);
   expect(await page.evaluate(() => NOTE_MAX)).toBe(100);
-  const save = v => page.evaluate(([oid, v, d]) => saveEntryNote(oid, v, d), [OID, v, DATE]);
+  const save = v => page.evaluate(([oid, v, d]) => saveEntryNote(oid, 'winding', d, { note: v }), [OID, v, DATE]);
 
   expect(await save('ก'.repeat(150))).toEqual({ ok: false, why: 'long' });
   expect(await save('ก'.repeat(101)), 'ขอบ — 101 ตัวต้องตก').toEqual({ ok: false, why: 'long' });
@@ -670,7 +670,7 @@ test('ตัวบันทึกต้องปฏิเสธคำที่�
   const words = await page.evaluate(() => [SOURCE_SHIP_IMPORT, SOURCE_DELIVERY]);
   for (const w of words) {
     for (const v of [w, '  ' + w + ' ']) {
-      const res = await page.evaluate(([oid, v, d]) => saveEntryNote(oid, v, d), [OID, v, DATE]);
+      const res = await page.evaluate(([oid, v, d]) => saveEntryNote(oid, 'winding', d, { note: v }), [OID, v, DATE]);
       expect(res, `"${v}" ต้องถูกปฏิเสธ`).toEqual({ ok: false, why: 'reserved' });
     }
   }

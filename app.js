@@ -143,6 +143,10 @@ const NOTE_CLEARED = 'เคลียร์แล้ว';
 /** ความยาวสูงสุดของเหตุผล — 11 ธ.ค. 2569 เจ้าของให้พิมพ์เหตุผลเองได้ (กลับคำ 30 ต.ค. ข้างบน)
  *  ชุดนี้ทยอยเข้าเป็นใบ · ใบนี้ทำแค่ตัวบันทึก หน้าจอยังเป็นช่องเลือกจนกว่าใบถัดไปจะเข้า */
 const NOTE_MAX = 100;
+/** วิธีแก้ของหัวหน้า (`fixNote`) · ชื่อผู้กรอก (`noteBy` `fixBy`) — หน้าต่างเหตุผล 13 ธ.ค. 2569
+ *  ชื่อเป็นข้อความที่พิมพ์เอง ไม่ใช่การพิสูจน์ตัวตน (plan ไม่มีล็อกอินรายคน) */
+const FIX_MAX = 200;
+const NAME_MAX = 40;
 
 /* ---------- รายการขั้นการผลิต — มีที่เดียวคือ DEFAULT_PROCESSES (INVARIANTS A3) ----------
  * เจ้าของสั่ง 12 ก.ย. 2026 ให้เพิ่มขั้นได้จากในโปรแกรม
@@ -747,8 +751,9 @@ const SYNC_COLS = {
   Orders: ['id','week','poNo','pn','subName','osc','pc','orderQty','orderDate',
            'planWinding','planAssembly','planInspection','status','importedAt','updatedAt',
            'planSupport','voided'],
+  // noteBy fixNote fixBy — หน้าต่างเหตุผล (13 ธ.ค. 2569) · ข้อมูลเก่าไม่มีสามช่องนี้ อ่านแบบ String(x==null?'':x) เสมอ
   Records: ['id','date','orderId','process','qty','note','deviceName',
-            'createdAt','updatedAt','voided','batchId'],
+            'createdAt','updatedAt','voided','batchId','noteBy','fixNote','fixBy'],
   DeliveryNotes: ['id','date','unit','orderId','pn','perBox','boxes','remainder','remark','billNo',
                   'deviceName','createdAt','updatedAt','voided'],
   // override* = ตัวแก้มือเมื่อ Delta ทำ Wip bal. ผิด (15 ก.ย. 2026) · ใบนี้เพิ่มแค่คอลัมน์ หน้าจอแก้มืออยู่ใบถัดไป
@@ -2194,6 +2199,28 @@ function buildCarryIndex(records, onDate){
   }
   return idx;
 }
+/** ดัชนีวิธีแก้ต่อ `orderId|process` ณ วันที่เลือก — เดิน record รอบเดียว สร้างครั้งเดียวต่อการวาดตาราง
+ *  คืน `{fixDate, clearedDate}` · fixDate = วันล่าสุด ≤ onDate ที่มีวิธีแก้ **หลังคำปิดเก่าล่าสุด** ('' = ไม่มี)
+ *  ⚠️ แยกจาก `buildCarryIndex()` โดยตั้งใจ — ตัวนั้นข้าม record ที่ `note` ว่าง แต่วิธีแก้อยู่ใน record
+ *     แบบนั้นได้ (วันที่เหตุผลยกมา) · ห้ามแตะตัวนั้นเพื่อให้เห็นวิธีแก้ ผลของการยกต้องเท่าเดิมทุกกรณี
+ *  ⚠️ `NOTE_CLEARED` ทางหน้าต่างเขียนไม่ได้ (คำสงวนใน `saveEntryNote`) · ช่องเลือกยังเขียนได้จนใบ 5 ถอดมัน
+ *     ข้อมูลเก่ายังตัดเรื่องอยู่ (ติดช่องว่างได้) */
+function buildFixIndex(records, onDate){
+  const idx = {};
+  for(const r of records){
+    if(r.voided) continue;
+    const d = String(r.date==null?'':r.date);
+    if(!d || d > onDate) continue;
+    const fixed = !!String(r.fixNote==null?'':r.fixNote).trim();
+    const closed = String(r.note==null?'':r.note).trim() === NOTE_CLEARED;
+    if(!fixed && !closed) continue;
+    const e = idx[r.orderId+'|'+r.process] || (idx[r.orderId+'|'+r.process] = {fixDate:'', clearedDate:''});
+    if(fixed && d > e.fixDate) e.fixDate = d;
+    if(closed && d > e.clearedDate) e.clearedDate = d;
+  }
+  for(const k in idx) if(idx[k].fixDate <= idx[k].clearedDate) idx[k].fixDate = '';
+  return idx;
+}
 function computeDeadlines(order){
   const off = state.deadlineOffsets;
   // ยังไม่ตั้งค่า (null) หรือขั้นที่เพิ่งเพิ่มและยังไม่มีค่า (undefined) = ยังไม่มีกำหนดวัน
@@ -2680,7 +2707,7 @@ function renderEntryTable(){
   document.querySelectorAll('#entryTable select.row-note').forEach(sel=>{
     sel.addEventListener('change', function(){
       const oid = this.dataset.order, key = oid+'|'+currentProcess+'|'+date;
-      const res = saveEntryNote(oid, this.value, date);
+      const res = saveEntryNote(oid, currentProcess, date, {note: this.value});
       const hadMsg = !!noteMsg && noteMsg.key === key;
       if(!res.ok) noteMsg = {key, why: res.why};
       else if(hadMsg) noteMsg = null;   // บันทึกได้แล้ว ข้อความปฏิเสธเก่าของแถวนี้ต้องไม่ค้าง
@@ -2873,26 +2900,32 @@ function noteMsgText(m){
     : 'บันทึกเหตุผลไม่ได้';
 }
 
-/** บันทึกเหตุผลของแถวในหน้าคีย์ยอดรายวัน — เขียนช่อง `note` ของรายการวันนั้น
+/** บันทึกเหตุผลและวิธีแก้ของแถวในหน้าคีย์ยอดรายวัน — เขียน record ของ `orderId|process|date`
  *
- *  คืน `{ok, redraw, why}` (11 ธ.ค. 2569 · เดิมคืน true/false = "ต้องวาดใหม่ไหม")
- *  · `ok:false` = ถูกปฏิเสธ ไม่มีอะไรถูกเขียน · `why` คือเหตุ (`ship` `voided` `long` `reserved`)
+ *  `patch` มีได้สองส่วน ส่วนไหนไม่มีคีย์ = ไม่แตะ: `{note, noteBy}` · `{fixNote, fixBy}` (13 ธ.ค. 2569)
+ *  ⚠️ ผู้เรียกส่ง `process` กับ `date` ที่จับไว้เอง — ห้ามให้ตัวนี้อ่าน `currentProcess` (ขั้นสลับใต้มือได้)
+ *  ⚠️ **ตรวจครบทุกส่วนก่อน แล้วเขียนครั้งเดียว `updatedAt` เดียว** — ขาดข้อเดียวไม่เขียนอะไรเลยทั้งสองส่วน
+ *  คืน `{ok, changed, redraw}` หรือ `{ok:false, why}` (ไม่มีอะไรถูกเขียน)
+ *  · `why`: `ship` `voided` `legacyClosed` `long` `reserved` `noName` `nameLong` `fixLong` `noReason`
  *    ผู้เรียกเอาไปขึ้นข้อความใต้ช่องของแถวนั้น (`noteMsgText`) · ต้องวาดใหม่เสมอเพื่อดีดช่องกลับ
- *  · `ok:true, redraw` = ตารางต้องถูกวาดใหม่ไหม (หลักการอยู่ที่ `return` ของทาง record เดิม)
- *  ⚠️ ลำดับด่าน: ส่งของ → ยกเลิกไว้ → ยาวเกิน → คำสงวน → ค่าไม่เปลี่ยน · ห้ามสลับ (เหตุผลอยู่ที่แต่ละด่าน)
+ *  · `redraw` = ตารางต้องถูกวาดใหม่ไหม (หลักการอยู่ที่ `return` ของทาง record เดิม)
+ *  ⚠️ ลำดับด่าน: ส่งของ → ยกเลิกไว้ → วันคำปิดเก่า → ส่วนเหตุผล → ส่วนวิธีแก้ → ค่าไม่เปลี่ยน · ห้ามสลับ
  *
  *  ⚠️ ด่านเดียวกับ saveEntryValue — ยอดส่งของมีทางเขียนทางเดียวคือหน้าใบส่งสินค้า (A2)
  *     และ `note` ของแถว shipping คือคำว่า "จากใบส่งสินค้า" ที่ระบบใช้บอกที่มาของยอด
  *     ทับแล้วคอลัมน์แหล่งที่มากับตัวกรองของหน้าแก้ไขรายการจะนับยอดนั้นเป็นยอดคีย์มือ
  *     ด่านนี้ไม่ใช่ของซ้ำกับการไม่วาดช่องเลือก — มันกันทางที่เหลือถ้ามีใครเรียกฟังก์ชันนี้จากที่อื่น */
-function saveEntryNote(orderId, value, date){
-  if(currentProcess === 'shipping'){
+function saveEntryNote(orderId, process, date, patch){
+  if(process === 'shipping'){
     toast('แถวส่งของแก้ที่หน้าใบส่งสินค้า — หน้านี้แสดงผลอย่างเดียว');
     return {ok:false, why:'ship'};   // คง toast — แถวส่งของไม่มีช่องเหตุผล จึงไม่มีที่ให้เขียนข้อความใต้ช่อง
   }
-  const note = String(value==null?'':value).trim();
-  const idx = state.records.findIndex(r=>r.orderId===orderId && r.process===currentProcess && r.date===date);
-  const cur = idx>-1 ? String(state.records[idx].note==null?'':state.records[idx].note) : '';
+  // ขึ้นบรรทัดเป็นช่องว่าง แล้วตัดหัวท้าย **ก่อนนับความยาว** (ข้อความที่วางมาหลายบรรทัด)
+  const one = v => String(v==null?'':v).replace(/\r?\n/g, ' ').trim();
+  const idx = state.records.findIndex(r=>r.orderId===orderId && r.process===process && r.date===date);
+  const rec = idx>-1 ? state.records[idx] : null;
+  const raw = f => String(rec && rec[f]!=null ? rec[f] : '');   // ข้อมูลเก่าไม่มีสามช่องใหม่ = ว่าง (E2)
+  const cur = raw('note');
   /* ⚠️ ด่าน voided ต้องมา **ก่อน** ด่าน "ค่าไม่เปลี่ยน" ข้างล่าง
    *    ไม่งั้นการเลือกค่าที่บังเอิญตรงกับเหตุผลเดิมของแถวที่ยกเลิกไว้ จะคืนค่าเงียบสนิท
    *    ไม่มีข้อความอะไรเลย แล้วช่องเด้งกลับเป็น "— ไม่ระบุ —" เอง (เพราะแถวที่ยกเลิกไม่เข้าดัชนี)
@@ -2901,18 +2934,48 @@ function saveEntryNote(orderId, value, date){
    *
    *    saveEntryValue ปลุกรายการที่ยกเลิกให้เมื่อพิมพ์ยอดทับ เพราะนั่นคือการกู้คืนโดยเจตนา
    *    แต่การใส่เหตุผลไม่ใช่ — ปลุกแล้วยอดที่ถูกยกเลิกจะกลับเข้ายอดสะสมโดยคนกดไม่ได้สั่ง (B1) */
-  if(idx>-1 && state.records[idx].voided) return {ok:false, why:'voided'};
-  /* สองด่านนี้แทนด่าน "ต้องอยู่ใน ENTRY_NOTES" เดิม (11 ธ.ค. 2569 — เจ้าของให้พิมพ์เหตุผลเองได้)
-   * · ยาวเกิน — ช่องพิมพ์บนจอจะมี maxlength อยู่แล้ว ด่านนี้กันทางที่เรียกฟังก์ชันตรง
-   * · คำสงวน — `note` ทำสองหน้าที่ (ดู `SOURCE_*`) ซ้ำแล้วคอลัมน์แหล่งที่มากับตัวกรอง "กรอกมือ" พังเงียบ
-   *   ⚠️ ต้องเทียบผ่านค่าคงที่เท่านั้น — `tests/entry-note.spec.js` แดงถ้าเทียบข้อความดิบ */
-  if(note.length > NOTE_MAX) return {ok:false, why:'long'};
-  if(note === SOURCE_SHIP_IMPORT || note === SOURCE_DELIVERY) return {ok:false, why:'reserved'};
-  // ⚠️ เทียบกับค่าดิบ ไม่ trim ฝั่งค่าเดิม — `' เครื่องเสีย '` ที่ซิงค์มาต้องถูกเขียนเป็นค่าที่ตัดแล้วได้
-  //    ไม่งั้นเลือก 'เครื่องเสีย' แล้วไม่บันทึก ช่องเด้งกลับเป็น "(ค่าเดิม)" (ผลตรวจ codex)
-  if(idx>-1 && cur === note) return {ok:true, redraw:false};
+  if(rec && rec.voided) return {ok:false, why:'voided'};
+  /* 🚧 ของชั่วคราวใบ 1–4 (ช่องเลือกยังอยู่ · ใบ 5 ถอด): ช่องเลือกส่ง `{note}` อย่างเดียว จึงยังปิดเรื่อง
+   *    และเปิดวันคำปิดได้ · ชื่อบังคับเฉพาะเมื่อส่ง `noteBy` มา (ช่องเลือกไม่รู้ว่าใครเลือก ชื่อจึงถูกเขียนว่าง) */
+  const viaSelect = !('noteBy' in patch) && !('fixNote' in patch);
+  /* วันที่เคยกด "เคลียร์แล้ว" (ข้อมูลเก่า) อ่านอย่างเดียวทั้งวัน — เจ้าของเคาะ 13 ธ.ค. 2569
+   * คำปิดคือเครื่องหมายเดียวที่บอกว่าเรื่องเก่าจบตรงนั้น ทับเมื่อไหร่เหตุผลก่อนปิดกลับมายกต่อ */
+  if(!viaSelect && cur.trim() === NOTE_CLEARED) return {ok:false, why:'legacyClosed'};
+  const set = {};
+  if('note' in patch){
+    const note = one(patch.note), by = note ? one(patch.noteBy) : '';   // ล้างเหตุผล = ล้างชื่อด้วย
+    /* สองด่านนี้แทนด่าน "ต้องอยู่ใน ENTRY_NOTES" เดิม (11 ธ.ค. 2569 — เจ้าของให้พิมพ์เหตุผลเองได้)
+     * · ยาวเกิน — ช่องพิมพ์บนจอจะมี maxlength อยู่แล้ว ด่านนี้กันทางที่เรียกฟังก์ชันตรง
+     * · คำสงวน — `note` ทำสองหน้าที่ (ดู `SOURCE_*`) ซ้ำแล้วคอลัมน์แหล่งที่มากับตัวกรอง "กรอกมือ" พังเงียบ
+     *   ⚠️ ต้องเทียบผ่านค่าคงที่เท่านั้น — `tests/entry-note.spec.js` แดงถ้าเทียบข้อความดิบ */
+    if(note.length > NOTE_MAX) return {ok:false, why:'long'};
+    if(note === SOURCE_SHIP_IMPORT || note === SOURCE_DELIVERY) return {ok:false, why:'reserved'};
+    /* คำปิดเก่าเป็นคำสงวนของทางหน้าต่าง — เขียนลงไปแล้ววันนั้นติด `legacyClosed` ถาวร ไม่มีที่ไหนปลดได้
+     * (หน้าแก้ไขรายการแก้ `note` ไม่ได้) และวิธีแก้วันนั้นหายจาก `buildFixIndex` (Tess #154) · ช่องเลือกยังปิดได้จนใบ 5 */
+    if(!viaSelect && note === NOTE_CLEARED) return {ok:false, why:'reserved'};
+    if(note && !by && 'noteBy' in patch) return {ok:false, why:'noName'};
+    if(by.length > NAME_MAX) return {ok:false, why:'nameLong'};
+    // ⚠️ เทียบกับค่าดิบ ไม่ trim ฝั่งค่าเดิม — `' เครื่องเสีย '` ที่ซิงค์มาต้องถูกเขียนเป็นค่าที่ตัดแล้วได้
+    //    ไม่งั้นเลือก 'เครื่องเสีย' แล้วไม่บันทึก ช่องเด้งกลับเป็น "(ค่าเดิม)" (ผลตรวจ codex)
+    if(note !== cur || ('noteBy' in patch && by !== raw('noteBy'))) Object.assign(set, {note, noteBy: by});
+  }
+  if('fixNote' in patch){
+    const fix = one(patch.fixNote), by = fix ? one(patch.fixBy) : '';   // ล้างวิธีแก้ = ล้างชื่อด้วย
+    if(fix.length > FIX_MAX) return {ok:false, why:'fixLong'};
+    if(fix && !by) return {ok:false, why:'noName'};
+    if(by.length > NAME_MAX) return {ok:false, why:'nameLong'};
+    /* ต้องมีเหตุผลปัจจุบัน — ของวันนั้น (หลังใส่ส่วนเหตุผลข้างบน) หรือยกมาจากวันก่อน
+     * กันทางเรียกตรง · ยกมาใช้ `buildCarryIndex()` ตัวเดิม โดยตัด record ของวันนี้ออก */
+    if(fix && !('note' in set ? set.note : cur.trim())){
+      const c = buildCarryIndex(state.records.filter(x=>x!==rec && x.orderId===orderId && x.process===process),
+        date)[orderId+'|'+process];
+      if(!c || c.note.trim() === NOTE_CLEARED) return {ok:false, why:'noReason'};
+    }
+    if(fix !== raw('fixNote') || by !== raw('fixBy')) Object.assign(set, {fixNote: fix, fixBy: by});
+  }
+  if(!Object.keys(set).length) return {ok:true, changed:false, redraw:false};   // ไม่มีอะไรต่างจากเดิม
   const now = new Date().toISOString();
-  if(idx>-1){
+  if(rec){
     /* ⚠️ ห้ามแตะ `deviceName` ตรงนี้ — คอลัมน์ในหน้าแก้ไขรายการชื่อ "เครื่องที่กรอก"
      *    และสิ่งที่คนไปหาคำตอบคือ **ใครคีย์ยอดจำนวนนี้** · การที่อีกคนมาเลือกเหตุผล
      *    ให้แถวนั้นแล้วชื่อเครื่องเปลี่ยนตาม = คำตอบนั้นผิดโดยไม่มีใครรู้
@@ -2926,11 +2989,9 @@ function saveEntryNote(orderId, value, date){
      *    ไม่ใช่แก้ทางเดียวให้ต่างจากที่เหลือ ซึ่งจะยิ่งเพิ่มความไม่ตรงกัน
      *
      *    ตอนสร้างแถวใหม่ข้างล่างยังบันทึกชื่อเครื่องตามเดิม เพราะคนนั้นสร้างแถวจริง
-     *    ผลที่ยอมรับไว้: ไม่มีที่เก็บว่า "ใครเลือกเหตุผล" — จะเก็บต้องเพิ่มคอลัมน์ = แก้ contract
-     *    การซิงค์ + redeploy Apps Script ซึ่งต้องถามเจ้าของก่อน (§7) */
-    state.records[idx].note = note;
-    state.records[idx].updatedAt = now;
-    state.records[idx]._dirty = true;
+     *    "ใครกรอกเหตุผล/วิธีแก้" เก็บใน `noteBy` `fixBy` แทน (13 ธ.ค. 2569) — ชื่อที่พิมพ์เอง ไม่ใช่ชื่อเครื่อง */
+    // ⚠️ ล้างค่าเขียน '' เสมอ ห้าม delete — ฟิลด์ที่หายไป Apps Script คืนค่าเดิมให้ (KEEP_IF_ABSENT)
+    Object.assign(rec, set, {updatedAt: now, _dirty: true});
     saveState();
     doSync();
     /* ⚠️ ค่าเดิมที่เป็นค่านอกรายการต้องวาดใหม่ — ตัวเลือก "(ค่าเดิม)" ถูกวาดไว้เฉพาะตอนที่
@@ -2951,20 +3012,22 @@ function saveEntryNote(orderId, value, date){
      *    ข้อความหนึ่งไปอีกข้อความ ไม่มีอะไรบนตารางเปลี่ยน จึงไม่ต้องวาด
      *    ⚠️ `|| !ENTRY_NOTES.includes(cur)` เป็นของชั่วคราวตราบที่ยังเป็นช่องเลือก (ตัวเลือก "(ค่าเดิม)"
      *       ข้างบน) · ลบพร้อมช่องเลือกในใบถัดไป */
-    return {ok:true, redraw: noteLook(cur) !== noteLook(note) || !ENTRY_NOTES.includes(cur)};
+    return {ok:true, changed:true,
+      redraw: 'note' in set && (noteLook(cur) !== noteLook(set.note) || !ENTRY_NOTES.includes(cur))};
   } else {
-    if(note === '') return {ok:true, redraw:false};   // ไม่มีรายการ และไม่ได้ใส่อะไร = ไม่ต้องสร้างแถวเปล่า
+    // ไม่มีรายการ และทุกค่าว่าง = ไม่ถึงตรงนี้ (`set` ว่าง) · ไม่สร้างแถวเปล่า
     /* ⚠️ เจ้าของเลือก 27 ต.ค. 2026 ให้เลือกเหตุผลได้แม้ยังไม่คีย์ยอด แล้ว **บันทึกยอดเป็น 0**
      *    เพราะเหตุผลมักจำเป็นตอน "วันนี้ไม่ได้ผลิต" ซึ่งคือตอนที่ยังไม่มียอด
      *    ผลที่ตามมาและยอมรับไว้: เกิดรายการยอด 0 ขึ้นจริง ซึ่งมีความหมายว่า "วันนี้ผลิต 0"
      *    ไม่ใช่ "ยังไม่ได้คีย์" · โผล่ในหน้าแก้ไขรายการ และนับเป็นการคีย์ของวันนั้น
      *    ยอดสะสมไม่ขยับเพราะบวก 0 · ล้างเหตุผลทีหลังจะเหลือรายการยอด 0 ไว้ ไม่ลบให้ (B1) */
-    state.records.push({id:uid(), date, orderId, process:currentProcess, qty:0, note,
-      deviceName:state.deviceName, createdAt:now, updatedAt:now, voided:false, _dirty:true});
+    //    วิธีแก้ในวันที่เหตุผลยกมาก็สร้าง record ยอด 0 แบบเดียวกัน (`note` ว่าง)
+    state.records.push(Object.assign({id:uid(), date, orderId, process, qty:0, note:'', noteBy:'', fixNote:'',
+      fixBy:'', deviceName:state.deviceName, createdAt:now, updatedAt:now, voided:false, _dirty:true}, set));
   }
   saveState();
   doSync();
-  return {ok:true, redraw:true};      // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
+  return {ok:true, changed:true, redraw:true};   // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
 }
 
 /* ---------- Render: ยอดคงคลัง FG ---------- */
