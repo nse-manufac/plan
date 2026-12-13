@@ -384,8 +384,20 @@ function doPushRows(table, rows, device) {
     /* 🚨 คอลัมน์ในหัวตารางที่ไม่ใช่ของเรา (คนเติมมือ / ช่องไม่มีชื่อ) ต้องคงค่าเดิมไว้
        ปกติไม่มีเลย จึงไม่ต้องอ่านทั้งตาราง — อ่านเฉพาะตอนมีจริงเท่านั้น */
     var alien = head.some(function (h, i) { return i < head.length && (!h || cols.indexOf(h) < 0); });
-    var existing = ((keep.length || alien) && last >= 2)
-      ? sheet.getRange(2, 1, last - 1, head.length).getValues() : [];
+    var existing = (alien && last >= 2) ? sheet.getRange(2, 1, last - 1, head.length).getValues() : [];
+    /* ⏱ keep อ่านเฉพาะคอลัมน์ที่ต้องใช้ ไม่อ่านทั้งตาราง (13 ธ.ค. 2569 · Tess #154: Records 15,000 แถว
+       อ่านทั้งแผ่นทุก push ในล็อก) · Records ต้องอ่าน note ด้วยเพื่อกฎล้างชื่อข้างล่าง */
+    var old = {};
+    if (!alien && keep.length && last >= 2) {
+      keep.concat(table === 'Records' ? ['note'] : []).forEach(function (c) {
+        var ci = head.indexOf(c);
+        if (ci >= 0) old[c] = sheet.getRange(2, ci + 1, last - 1, 1).getValues();
+      });
+    }
+    function oldOf(at, c) {
+      if (existing.length) { var ci = head.indexOf(c); return ci >= 0 ? existing[at - 2][ci] : undefined; }
+      return old[c] ? old[c][at - 2][0] : undefined;
+    }
     for (var k = 0; k < rows.length; k++) {
       var r = rows[k];
       if (!r.id) continue;
@@ -393,14 +405,14 @@ function doPushRows(table, rows, device) {
       var atRow = index[String(r.id)];
       /* Records: แถวที่ไม่ส่ง noteBy มา (แอปรุ่นก่อน) แต่เปลี่ยน note → ล้างชื่อเดิม ไม่คงไว้ด้วย keep
          ไม่งั้นเหตุผลที่คนอื่นเลือกจากหน้ารุ่นเก่าจะขึ้นว่า "บันทึกไว้โดย" คนที่ไม่ได้เขียนมัน */
-      if (atRow && existing.length && table === 'Records' && r.noteBy === undefined) {   // existing อ่านมาเพราะ keep ของ Records
-        var ni = head.indexOf('note');
-        if (ni >= 0 && String(r.note == null ? '' : r.note) !== String(existing[atRow - 2][ni])) r.noteBy = '';
+      if (atRow && table === 'Records' && r.noteBy === undefined) {
+        var on = oldOf(atRow, 'note');
+        if (on !== undefined && String(r.note == null ? '' : r.note) !== String(on)) r.noteBy = '';
       }
       if (atRow && keep.length) {
         for (var q = 0; q < keep.length; q++) {
-          var hi = head.indexOf(keep[q]);
-          if (r[keep[q]] === undefined && hi >= 0) r[keep[q]] = existing[atRow - 2][hi];
+          var ov = oldOf(atRow, keep[q]);
+          if (r[keep[q]] === undefined && ov !== undefined) r[keep[q]] = ov;
         }
       }
       if (table === 'Records') {

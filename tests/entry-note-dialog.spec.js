@@ -152,13 +152,26 @@ test('ข้อความหลายบรรทัด — ขึ้นบร
   expect(r.fixNote).toBe('ข'.repeat(100) + ' ' + 'ข'.repeat(99));
 });
 
-test('คำสงวนสองคำถูกปฏิเสธในทางของหน้าต่างด้วย (มีชื่อมา) · เทียบผ่านค่าคงที่', async ({ page }) => {
+test('คำสงวนสามคำถูกปฏิเสธในทางของหน้าต่างด้วย (มีชื่อมา) · เทียบผ่านค่าคงที่', async ({ page }) => {
   await open(page, []);
-  const words = await page.evaluate(() => [SOURCE_SHIP_IMPORT, SOURCE_DELIVERY]);
+  const words = await page.evaluate(() => [SOURCE_SHIP_IMPORT, SOURCE_DELIVERY, NOTE_CLEARED]);
   for (const w of words) {
     expect(await save(page, { note: ' ' + w + ' ', noteBy: 'ผู้กรอก' }), w).toEqual({ ok: false, why: 'reserved' });
   }
+  // คำปิดมากับวิธีแก้โดยไม่มี noteBy ก็ต้องโดน — ไม่งั้นวันนั้นติด legacyClosed ถาวรและวิธีแก้มองไม่เห็น (Tess #154)
+  const closed = await page.evaluate(() => NOTE_CLEARED);
+  expect(await save(page, { note: closed, fixNote: 'วิธี', fixBy: 'หัวหน้า' })).toEqual({ ok: false, why: 'reserved' });
   expect(await recsOf(page), 'ห้ามเกิด record ยอด 0').toEqual([]);
+});
+
+test('คำปิดผ่านหน้าต่างถูกปฏิเสธ แล้ววันนั้นยังแก้เหตุผลและลงวิธีแก้ได้ (ไม่ติด legacyClosed)', async ({ page }) => {
+  await open(page, [rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ก' })]);
+  const closed = await page.evaluate(() => NOTE_CLEARED);
+  expect(await save(page, { note: closed, noteBy: 'ผู้กรอก ข' })).toEqual({ ok: false, why: 'reserved' });
+  expect((await save(page, { fixNote: 'เปลี่ยนใบมีด', fixBy: 'หัวหน้า' })).ok).toBe(true);
+  expect((await save(page, { note: 'รองาน', noteBy: 'ผู้กรอก ข' })).ok).toBe(true);
+  const r = await one(page);
+  expect([r.note, r.fixNote]).toEqual(['รองาน', 'เปลี่ยนใบมีด']);
 });
 
 // ── ยกเลิกไว้ · วันคำปิดเก่า (ข้อ 11 35 · B1 B2) ──────────────────────────────────────

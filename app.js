@@ -2203,7 +2203,8 @@ function buildCarryIndex(records, onDate){
  *  คืน `{fixDate, clearedDate}` · fixDate = วันล่าสุด ≤ onDate ที่มีวิธีแก้ **หลังคำปิดเก่าล่าสุด** ('' = ไม่มี)
  *  ⚠️ แยกจาก `buildCarryIndex()` โดยตั้งใจ — ตัวนั้นข้าม record ที่ `note` ว่าง แต่วิธีแก้อยู่ใน record
  *     แบบนั้นได้ (วันที่เหตุผลยกมา) · ห้ามแตะตัวนั้นเพื่อให้เห็นวิธีแก้ ผลของการยกต้องเท่าเดิมทุกกรณี
- *  ⚠️ `NOTE_CLEARED` ไม่มีใครเขียนได้แล้วหลังเปิดใช้หน้าต่าง แต่ข้อมูลเก่ายังตัดเรื่องอยู่ (ติดช่องว่างได้) */
+ *  ⚠️ `NOTE_CLEARED` ทางหน้าต่างเขียนไม่ได้ (คำสงวนใน `saveEntryNote`) · ช่องเลือกยังเขียนได้จนใบ 5 ถอดมัน
+ *     ข้อมูลเก่ายังตัดเรื่องอยู่ (ติดช่องว่างได้) */
 function buildFixIndex(records, onDate){
   const idx = {};
   for(const r of records){
@@ -2949,6 +2950,9 @@ function saveEntryNote(orderId, process, date, patch){
      *   ⚠️ ต้องเทียบผ่านค่าคงที่เท่านั้น — `tests/entry-note.spec.js` แดงถ้าเทียบข้อความดิบ */
     if(note.length > NOTE_MAX) return {ok:false, why:'long'};
     if(note === SOURCE_SHIP_IMPORT || note === SOURCE_DELIVERY) return {ok:false, why:'reserved'};
+    /* คำปิดเก่าเป็นคำสงวนของทางหน้าต่าง — เขียนลงไปแล้ววันนั้นติด `legacyClosed` ถาวร ไม่มีที่ไหนปลดได้
+     * (หน้าแก้ไขรายการแก้ `note` ไม่ได้) และวิธีแก้วันนั้นหายจาก `buildFixIndex` (Tess #154) · ช่องเลือกยังปิดได้จนใบ 5 */
+    if(!viaSelect && note === NOTE_CLEARED) return {ok:false, why:'reserved'};
     if(note && !by && 'noteBy' in patch) return {ok:false, why:'noName'};
     if(by.length > NAME_MAX) return {ok:false, why:'nameLong'};
     // ⚠️ เทียบกับค่าดิบ ไม่ trim ฝั่งค่าเดิม — `' เครื่องเสีย '` ที่ซิงค์มาต้องถูกเขียนเป็นค่าที่ตัดแล้วได้
