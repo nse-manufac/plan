@@ -3459,6 +3459,80 @@ function renderDayTable(){
     + `<td>${total!=null ? numFmt(total) : '—'}</td><td></td></tr></tfoot>`;
 }
 
+/* ---------- Render: สถานะการผลิตรายขั้น ----------
+ *
+ * แทนใบกระดาษ Status Report (เจ้าของสั่ง 12–13 ธ.ค. 2569) · ใบนี้มีแค่ตัวคิด ยังไม่มีจอเรียกใช้
+ * ยอดอ่านอย่างเดียว · ยอดรวมของการ์ดเอาจาก `buildCumMap()` ตัวเดียวกับหน้าอื่น **ห้ามบวกชุดที่สอง**
+ * ทุกวันเป็นกล่องแยก รวมอาทิตย์ ไม่รวบ · ยอด 0 เป็นกล่อง · ใบที่ยังไม่ครบวิ่งถึงวันนี้ (ข้อ 12) */
+
+const SR_DOW = ['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];   // เริ่มจันทร์ ตาม `MONDAY_ANCHOR`
+/** ผลของ `srDay()` ขึ้นกับวันที่อย่างเดียว ทุกการ์ดใช้ปฏิทินเดียวกัน จึงจำไว้ทั้งโปรแกรม */
+const srDayMemo = new Map();
+
+/** หัวกล่อง `{head:'ศ. 11/12', full:'ศ. 11/12/2026', next}` — ใช้แสดงอย่างเดียว ห้ามเก็บหรือเทียบ (C3)
+ *  ⚠️ หาวันในสัปดาห์จากสตริงล้วนแบบ `bucketWeekly()` ห้าม `new Date().getDay()` (วันเลื่อนตามเขตเวลา)
+ *  ⚠️ `MONDAY_ANCHOR` ประกาศด้วย const ใต้ section นี้ — ห้ามเรียก `srDay` ระหว่างโหลดไฟล์ (TDZ) */
+function srDay(iso){
+  let v = srDayMemo.get(iso);
+  if(!v){
+    const dow = SR_DOW[((daysBetween(MONDAY_ANCHOR, iso) % 7) + 7) % 7], f = fmtDateTH(iso);
+    v = {head: dow + ' ' + f.slice(0, 5), full: dow + ' ' + f, next: addDaysISO(iso, 1)};
+    srDayMemo.set(iso, v);
+  }
+  return v;
+}
+
+/** ทุกใบที่ยังไม่ยกเลิกและยังไม่ปิด (ข้อ 6) ของขั้น `proc` · เรียงสามชั้นแบบหน้าคีย์ยอด
+ *  คืน `{o, recs, badDates, tot, oq, st, has, badN}` · ยังไม่กรองค้นหา/สัปดาห์/Sub-Name
+ *  🚨 เดินสมุดยอด **รอบเดียว** — ห้าม `state.records.filter()` ต่อใบ (700 ใบ × ~15,000 รายการ) */
+function srRows(proc){
+  const today = todayISO(), byOrder = new Map();
+  for(const r of state.records){
+    // ยอดว่างคือ "ไม่มีการคีย์" ไม่ใช่ 0 (แบบหน้ายอดรายวันทุกขั้น) · คีย์ด้วย String แบบกุญแจของ buildCumMap
+    if(r.voided || r.process !== proc || r.qty == null || r.qty === '') continue;
+    const k = String(r.orderId);
+    (byOrder.get(k) || byOrder.set(k, []).get(k)).push(r);
+  }
+  const cum = buildCumMap(state.records);
+  return activeOrders().filter(o=>o.status!=='closed')
+    .sort((a,b)=> cmpText(a.week, b.week) || cmpText(a.orderDate, b.orderDate) || cmpText(a.poNo, b.poNo))
+    .map(o=>{
+      const recs = [], badDates = [];
+      /* วันที่ผิดรูป เป็นไปไม่ได้ (ปี 1901) หรือไม่มีจริง (30 ก.พ.) ไม่เข้าเส้นเวลา — ไม่งั้นการ์ดเดียวยาว
+         หลายหมื่นกล่องจนหน้าค้าง · ยอดของมันยังอยู่ใน buildCumMap ผู้วาดจึงต้องต่อท้ายเป็นกล่อง "วันที่ผิด" */
+      for(const r of byOrder.get(String(o.id)) || []){
+        const ok = /^\d{4}-\d{2}-\d{2}$/.test(r.date) && addDaysISO(r.date, 0) === r.date
+          && !implausibleDate(r.date, today);
+        (ok ? recs : badDates).push(r);
+      }
+      const byDate = (a,b)=> cmpText(a.date, b.date) || cmpText(a.id, b.id);
+      recs.sort(byDate); badDates.sort(byDate);
+      const tot = (cum[o.id] && cum[o.id][proc]) || 0;
+      // ยอดสั่งว่าง/อ่านเป็นเลขไม่ได้ ('1,500') = ไม่รู้ยอดสั่ง → ไม่มีทาง "ครบแล้ว" และไม่มี NaN
+      const n = String(o.orderQty == null ? '' : o.orderQty).trim() === '' ? NaN : Number(o.orderQty);
+      const oq = Number.isFinite(n) ? n : null;
+      // `<= 0` ไม่ใช่ `=== 0` — ยอดรวมติดลบต้องตกกลุ่มใดกลุ่มหนึ่ง ทุกใบอยู่สถานะเดียวเสมอ
+      const st = tot <= 0 ? 'none' : (oq != null && tot >= oq) ? 'done' : 'doing';
+      const badN = recs.concat(badDates).filter(r=> !Number.isFinite(Number(r.qty))).length;
+      return {o, recs, badDates, tot, oq, st, has: recs.length + badDates.length > 0, badN};
+    });
+}
+
+/** รายการกล่องของการ์ด `[{d, r?}]` (ไม่มี `r` = วันไม่มียอด) · `badDates` ไม่อยู่ในนี้ ผู้วาดต่อท้ายเอง
+ *  เริ่มวันแรกที่มีรายการ (รวมยอด 0) · ครบแล้วจบวันสุดท้ายที่คีย์ · อื่น ๆ จบ max(วันนี้, วันสุดท้าย) */
+function srTimeline(row, today){
+  const recs = row.recs;
+  if(!recs.length) return [];
+  const last = recs[recs.length-1].date;
+  const end = row.st === 'done' || last > today ? last : today, out = [];
+  for(let d = recs[0].date, i = 0; d && d <= end; d = srDay(d).next){
+    const at = out.length;
+    while(i < recs.length && recs[i].date <= d) out.push({d, r: recs[i++]});   // วันเดียวหลายรายการ → หลายกล่อง
+    if(out.length === at) out.push({d});
+  }
+  return out;
+}
+
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------
  * เดิมบล็อกนี้ชื่อ "Render: Dashboard tab" · แท็บนั้นถูกลบทั้งแท็บเมื่อ 12 พ.ย. 2569
  * ที่เหลือในบล็อกนี้คือของที่หน้าอื่นยังใช้อยู่ — อย่าลบตามไปโดยคิดว่าเป็นของแดชบอร์ด
