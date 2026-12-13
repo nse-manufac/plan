@@ -288,6 +288,12 @@ test('ถูกยกเลิกจากเครื่องอื่นร�
   await expect(page.locator('#ndVoided')).toHaveText(VOIDED_MSG);
   await expect(page.locator('#ndSave')).toBeDisabled();
   await expect(page.locator('#ndNote')).toHaveValue('เครื่องเสีย');
+  // ปุ่มที่กดถูก disable → โฟกัสต้องย้ายไป "ปิด" ไม่ตก BODY นอกหน้าต่าง (Tess #156 รอบ 2 · G2)
+  expect(await focusedId(page)).toBe('ndClose');
+  await page.keyboard.press('Escape');   // มีคำค้าง: ครั้งแรกเตือน (ถึงตัวจับแล้ว) · ครั้งที่สองปิด
+  await expect(dlg(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg(page)).toBeHidden();
 });
 
 test('วิธีแก้ของวันที่เหตุผลถูกล้างไปแล้ว: แก้ไม่ได้ (บอกเหตุ) แต่ล้างได้', async ({ page }) => {

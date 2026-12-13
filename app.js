@@ -3102,7 +3102,7 @@ function saveNoteDlg(){
   const f = {long:'ndNote', reserved:'ndNote', fixLong:'ndFix', noReason:'ndFix', noName: rc && one(v.note) && !one(v.noteBy) ? 'ndNoteBy' : 'ndFixBy',
     nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || res.f || 'ndNote';
   const fix = f.startsWith('ndFix'), m = ndEl(fix ? 'ndFixMsg' : 'ndNoteMsg');
-  if(f === 'ndVoided' || f === 'ndOld'){ ndEl(f).hidden = false; ndEl('ndSave').disabled = true; }
+  if(f === 'ndVoided' || f === 'ndOld'){ ndEl(f).hidden = false; ndEl('ndSave').disabled = true; ndEl('ndClose').focus({preventScroll:true}); }   // ปุ่มที่โฟกัสอยู่ถูก disable → โฟกัสตก BODY นอกหน้าต่าง Esc/Tab หลุด (Tess #156)
   else { m.textContent = noteMsgText(res, one(v.note), fix); m.hidden = false; ndEl(f).classList.add('bad'); ndEl(f).focus(); }
   ndSetFoot('ยังไม่ได้บันทึก', true);
 }
