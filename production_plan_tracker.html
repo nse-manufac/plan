@@ -288,6 +288,17 @@
      เลื่อนด้วยจะได้แถบเลื่อนสองชั้นเมื่อรายการยาว — ปล่อยให้สูงเท่าเนื้อ แล้วกล่องเลื่อนทีเดียว
      ส่วนการเลื่อนแนวนอนยังอยู่ เพราะตาราง 11 ช่องกว้างกว่ากล่องบนจอแคบ (ผู้ตรวจ #113) */
   .modal .table-wrap{max-height:none;}
+  /* หน้าต่างเหตุผล (#noteDlg · 13 ธ.ค. 2569) — ขนาดตัวอักษรตามที่เจ้าของเคาะ ห้ามขยาย (หัว 16 · ช่อง 15 · ป้าย 13 · บรรทัดเล็ก 12.5) */
+  .modal.note-dlg{padding:0;display:flex;flex-direction:column;max-height:calc(100vh - 24px);}
+  .note-dlg h3{font-size:16px;margin:0;} .nd-sub,.nd-meta,.nd-msg,.nd-foot span{font-size:12.5px;}
+  .nd-head{padding:14px 18px 10px;border-bottom:1px solid var(--border);} .nd-sub,.nd-meta{color:var(--text-dim);} .nd-msg{color:var(--red);}
+  .nd-body{padding:12px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
+  .nd-bar{font-size:13px;padding:7px 10px;border-radius:6px;background:#f3f4f6;} .nd-bar.bad{background:#fef2f2;color:var(--red);}
+  .nd-row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;} .nd-row label{display:block;font-size:13px;margin-bottom:3px;}
+  .nd-row input,.nd-row textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;height:36px;padding:5px 8px;}
+  .nd-row textarea{height:58px;resize:vertical;} .nd-row .bad{border-color:var(--red);} .note-dlg [hidden]{display:none;} /* grid ชนะ [hidden] */
+  .nd-foot{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--border);}
+  .nd-foot span{flex:1;color:var(--text-dim);} .nd-foot span.bad{color:var(--red);} .nd-foot .btn{font-size:13.5px;}
   .chart-wrap{overflow-x:auto;}
   .legend{display:flex;gap:16px;font-size:12.5px;margin-bottom:6px;align-items:center;}
   .legend span{display:inline-flex;align-items:center;gap:5px;}
@@ -1251,6 +1262,30 @@
     <div class="modal-actions">
       <button class="btn" id="dnPreviewCloseBtn">ปิด</button>
     </div>
+  </div>
+</div>
+
+<!-- หน้าต่างเหตุผล + ลงชื่อ + วิธีแก้ — HTML คงที่นอก <main> ห้ามย้ายเข้าตาราง (ถูกเขียนทับทุกรอบซิงค์) -->
+<div class="modal-overlay" id="noteDlg">
+  <div class="modal note-dlg" role="dialog" aria-modal="true" aria-labelledby="ndTitle">
+    <div class="nd-head"><h3 id="ndTitle"></h3><div class="nd-sub" id="ndSub"></div></div>
+    <div class="nd-body">
+      <div class="nd-bar bad" id="ndVoided" hidden></div>
+      <div class="nd-bar" id="ndOld" hidden></div>
+      <div class="nd-bar" id="ndCarry" hidden></div>
+      <div class="nd-row">
+        <div><label for="ndNote" id="ndNoteLbl"></label><input id="ndNote" maxlength="100" autocomplete="off">
+          <div class="nd-meta" id="ndNoteMeta"></div><div class="nd-msg" id="ndNoteMsg" role="alert" hidden></div></div>
+        <div><label for="ndNoteBy">ชื่อผู้กรอก</label><input id="ndNoteBy" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ"></div>
+      </div>
+      <div class="nd-row" id="ndFixSec" hidden>
+        <div><label for="ndFix" id="ndFixLbl"></label><textarea id="ndFix" maxlength="200" placeholder="พิมพ์วิธีแก้ไข"></textarea>
+          <div class="nd-meta" id="ndFixMeta"></div><div class="nd-msg" id="ndFixMsg" role="alert" hidden></div></div>
+        <div><label for="ndFixBy">ชื่อผู้ลงวิธีแก้</label><input id="ndFixBy" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ"></div>
+      </div>
+    </div>
+    <div class="nd-foot"><span id="ndFoot"></span>
+      <button class="btn" id="ndClose">ปิด</button><button class="btn primary" id="ndSave">บันทึก</button></div>
   </div>
 </div>
 
