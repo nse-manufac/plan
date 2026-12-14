@@ -1,17 +1,18 @@
-// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ใบ 3 — สี บับเบิล ความเร็ว · ใบ 3ข — ทยอยวาด · ยังไม่มีปุ่มแท็บ)
+// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ใบ 3 — สี บับเบิล ความเร็ว · ใบ 3ข — ทยอยวาด · ใบ 4 — ปุ่มแท็บ + ตัวกรอง)
 //
 // ⚠️ ใบ 3ข: การ์ดถูกทยอยวาด (#srList aria-busy="true" ระหว่างวาด) — ทุกครั้งที่เรียก renderStatusReport()/renderAll()
 //    หรือกดปุ่ม ต้อง srSettle(page) ก่อนอ่านการ์ด · และการ์ดนอกจอใช้ content-visibility:auto ซึ่ง innerText ได้ค่าว่าง
 //    จึงอ่านด้วย textContent (ไม่ขึ้นกับการจัดหน้า)
 //
-// ใบนี้ยังไม่มีปุ่มแท็บ (มาใบ 4) จึงเปิดหน้าด้วย openStatus() ที่สลับ .view.active แล้วเรียก renderStatusReport()
+// เปิดหน้าด้วย openStatus() ซึ่งกดปุ่มแท็บจริง (ใบ 4) — ตัวจับปุ่มแท็บต้องวาดใหม่ทุกครั้ง (Tess #160 ข้อ 1 · เทส 92)
+// ⚠️ srSettle นับ .sr-err (การ์ดที่วาดพัง) = 0 ทุกครั้งโดยปริยาย — มีแค่เทส 93 ที่ตั้งใจให้มี
 // ข้อมูลทุกตัวเป็นของสมมติ (PO-A1 · PN-DEMO-… · SUB-A) · repo เป็น public (F3)
 //
 // ⚠️ ทุกฉากใส่รายการสลับลำดับโดยเจตนา และมีใบที่ poNo เป็น number จริง (บทเรียน #142)
 // ⚠️ วันที่ที่ขึ้นกับ "วันนี้" เอามาจาก todayISO ของหน้าเว็บ ไม่ใช่นาฬิกาของ node
 
 const { test, expect } = require('@playwright/test');
-const { waitReady } = require('./app-state');
+const { waitReady, readSaved } = require('./app-state');
 
 const APP = '/production_plan_tracker.html';
 const K_STATE = 'tue_order_tracker_v1';
@@ -50,17 +51,19 @@ async function boot(page, orders, records, processes = PROCS) {
   await waitReady(page);
 }
 
-/** รอจนทยอยวาดครบ (ใบ 3ข) */
-const srSettle = page => page.waitForSelector('#srList[aria-busy="false"]', { state: 'attached' });
-/** ยังไม่มีปุ่มแท็บจนใบ 4 — สลับ view เองแล้ววาด (ใบ 4 เปลี่ยนเป็น page.click ที่ปุ่มแท็บ) */
+/** รอจนทยอยวาดครบ (ใบ 3ข) · การ์ดบอกเหตุ (วาดพัง · Tess #160 ข้อ 3) ต้องมีเท่า errs — ปกติ 0 */
+const srSettle = async (page, errs = 0) => {
+  await page.waitForSelector('#srList[aria-busy="false"]', { state: 'attached' });
+  expect(await page.locator('#srList .sr-err').count(), 'การ์ดที่วาดพัง (.sr-err)').toBe(errs);
+};
+/** เปิดแท็บด้วยปุ่มจริง (ใบ 4) */
 const openStatus = async page => {
-  await page.evaluate(() => {
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    document.getElementById('view-status').classList.add('active');
-    renderStatusReport();
-  });
+  await page.click('.tab-btn[data-tab="status"]');
   await srSettle(page);
 };
+/** พิมพ์ค้นหาแล้วรอให้พ้นหน่วง 250 ms ก่อนรอวาดครบ */
+const typeSearch = async (page, v) => { await page.fill('#srSearch', v); await page.waitForTimeout(400); await srSettle(page); };
+const pickFilter = (page, id, v) => page.selectOption('#' + id, v).then(() => srSettle(page));
 /** วันที่ห่างจากวันนี้ของหน้าเว็บ n วัน */
 const dayOf = (page, n) => page.evaluate(n => addDaysISO(todayISO(), n), n);
 const pickProc = (page, p) => page.locator(`#srProcBtns button[data-proc="${p}"]`).click().then(() => srSettle(page));
@@ -304,12 +307,15 @@ test('ในรายการการ์ดไม่มีช่องกร�
   expect(await page.locator('#srList :is(input, select, textarea, button, [contenteditable], [tabindex])').count()).toBe(0);
   const cursors = await page.$$eval('#srList .sr-d, #srList .sr-d *', es => [...new Set(es.map(e => getComputedStyle(e).cursor))]);
   expect(cursors).not.toContain('pointer');
-  // กด Tab ไล่ทั้งหน้า — โฟกัสต้องไม่เคยตกในรายการการ์ด
+  // กด Tab ไล่ทั้งหน้า — โฟกัสผ่านช่องค้นหาและตัวเลือก (ใบ 4) แต่ต้องไม่เคยตกในรายการการ์ด
   await page.locator('#srProcBtns button').first().focus();
+  const seen = new Set();
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement.closest('#srList'))).toBe(false);
+    seen.add(await page.evaluate(() => document.activeElement.id));
   }
+  for (const id of ['srSearch', 'srWeek', 'srSub']) expect(seen.has(id), id).toBe(true);
 });
 
 test('G3 — PO · P/N · Sub-Name · สัปดาห์ · ชื่อขั้น · ค่าดิบของยอด · เหตุผล · วันที่ดิบใน data-d แตกหน้าไม่ได้', async ({ page }) => {
@@ -361,7 +367,7 @@ test('บรรทัดตัวตนมีป้ายแค่ PO: กับ
   await pickSt(page, 'all');
   const c = await cardOf(page, 'PO-A1');
   expect(c.ids).toEqual(['PO: PO-A1', 'P/N: PN-DEMO-a', 'SUB-A', 'WK 46 09.11.26']);
-  const top = await page.locator('#srList .sr-top').innerText();
+  const top = await page.locator('#srList .sr-top').textContent();   // innerText ของการ์ดนอกจอว่าง (content-visibility · Tess #160 ข้อ 5)
   expect(top).not.toContain('Sub-Name');
   expect(top).not.toContain('สัปดาห์');
   const w = await page.$$eval('#srList .sr-tv', es => es.map(e => Number(getComputedStyle(e).fontWeight)));
@@ -384,7 +390,7 @@ const boxStyles = page => page.$$eval('#srList .sr-c:first-child .sr-d', ds => d
   const h = getComputedStyle(d.querySelector('.sr-h')), s = getComputedStyle(d);
   return { cls: d.className.replace('sr-d', '').trim(), hBg: h.backgroundColor, hImg: h.backgroundImage, hColor: h.color,
     hWeight: Number(h.fontWeight), hLine: h.borderBottomStyle, border: s.borderTopStyle, borderColor: s.borderTopColor,
-    bg: s.backgroundColor, shadow: s.boxShadow, text: d.innerText.replace(/\n/g, ' '), title: d.getAttribute('title') };
+    bg: s.backgroundColor, shadow: s.boxShadow, text: d.textContent, title: d.getAttribute('title') };
 }));
 
 test('27 — หัววันที่บอกความหมาย: ผลิตได้ · 0 · ไม่มียอด · อ่านไม่ได้ · เกินยอดสั่ง · วันที่ผิด · กล่องหลังจุดเกินที่เป็น 0/ค่าดิบไม่แดง', async ({ page }) => {
@@ -420,7 +426,8 @@ test('27 — หัววันที่บอกความหมาย: ผ�
     expect(b.hWeight).toBeGreaterThanOrEqual(600);
     expect(b.hBg, 'แยกจาก "เกินยอดสั่ง" ที่เป็นแดงทึบ').not.toBe(s[3].hBg);
   }
-  expect(s[7].text, 'วันที่ผิดไม่ร่วมสะสม จึงไม่มีคำเกินยอดสั่ง').not.toContain('เกินยอดสั่ง');
+  // Tess #158: วันที่ผิดร่วมสะสมท้ายสุด (ฐานเดียวกับหัว "เกิน N") — หลังจุดเกินจึงบอก "เกินยอดสั่ง" แต่หัวยังลายขีด (cls bad ข้างบน)
+  expect(s[7].text, 'วันที่ผิดหลังจุดเกินบอกเกินยอดสั่ง').toContain('เกินยอดสั่ง');
   // ยอดสั่ง — : ไม่มีกล่องแดง และ "—" เป็นเทาเข้ม ไม่ใช่แดง
   const q = await page.$$eval('#srList .sr-c', cs => cs.map(c => ({ po: c.querySelector('.sr-tv').textContent,
     over: c.querySelectorAll('.sr-d.over').length, dash: getComputedStyle(c.querySelector('.sr-k b')).color })));
@@ -510,7 +517,7 @@ test('73 — สีขั้นอยู่ที่พื้นหัวกา�
   expect(a.head, 'หัวการ์ดเปลี่ยนตามขั้น').not.toBe(w.head);
   expect([a.on, a.off, a.edge], 'ปุ่มและขอบไม่เปลี่ยนตามขั้น').toEqual([w.on, w.off, w.edge]);
   expect(await page.locator('#view-status :is(progress, [role=progressbar])').count()).toBe(0);
-  expect(await page.locator('#view-status').innerText()).not.toContain('%');
+  expect(await page.locator('#view-status').textContent(), 'textContent — innerText ข้ามการ์ดนอกจอ ข้อนี้จะเขียวเอง').not.toContain('%');
 });
 
 test('74 — หัววันที่ผลิตได้สีเดียวทุกกล่องไม่ว่ายอดมากน้อย · ตัวกล่องพื้นขาวทุกแบบ', async ({ page }) => {
@@ -955,4 +962,265 @@ test('91 — โหมดพิมพ์ไม่ข้ามการ์ด (co
   await openStatus(page);
   await page.emulateMedia({ media: 'print' });
   expect(await page.$eval('#srList .sr-c', c => getComputedStyle(c).contentVisibility)).toBe('visible');
+});
+
+// ── ใบ 4: ปุ่มแท็บ · ตัวกรอง · ข้อตกลง 26 · Tess #158 #160 (3-grant-r6) ─────────
+
+test('35 — แท็บชื่อ "📋 สถานะการผลิตรายขั้น" อยู่ต่อจากยอดรายวันทุกขั้น · กดแล้ววาดทันทีที่กำลังทำ · ไม่มีปุ่มพับและหน้าพิมพ์', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+  const tabs = await page.locator('.tab-btn').evaluateAll(b => b.map(x => x.dataset.tab));
+  expect(tabs.indexOf('status')).toBe(tabs.indexOf('daily') + 1);
+  expect((await page.locator('.tab-btn[data-tab="status"]').textContent()).trim()).toBe('📋 สถานะการผลิตรายขั้น');
+  await openStatus(page);
+  await expect(page.locator('#view-status')).toBeVisible();
+  expect(await page.locator('#srStatus button[aria-pressed="true"]').getAttribute('data-st')).toBe('doing');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
+  expect(await page.locator('#view-status details, #view-status [onclick*="print"]').count()).toBe(0);
+});
+
+test('36 — ค้นหา PO หรือ P/N กรองการ์ดและเลขบนปุ่มสถานะพร้อมกัน · P/N ที่เป็น number ค้นได้ · ไม่สนตัวพิมพ์', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('b', 4321, 100, { pn: 778899 }), order('c', 'PO-C3', 100)], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04'), rec('r3', 'c', 'winding', 100, '2026-11-04')]);
+  await openStatus(page);
+  expect(await counts(page)).toEqual({ doing: '2', none: '0', done: '1', all: '3' });
+  await typeSearch(page, '  po-a ');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
+  expect(await counts(page)).toEqual({ doing: '1', none: '0', done: '0', all: '1' });
+  await typeSearch(page, '7788');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: 4321']);
+  await typeSearch(page, '432');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: 4321']);
+  await typeSearch(page, 'ไม่มีแน่');
+  expect(await page.locator('#srList .sr-empty').textContent()).toBe('ไม่มีใบที่ตรงกับตัวกรอง');
+  expect(await counts(page)).toEqual({ doing: '0', none: '0', done: '0', all: '0' });
+});
+
+test('37 — สัปดาห์และ Sub-Name กรองแบบตรงตัว · ตัวเลือกมาจากข้อมูล · สัปดาห์ที่ซิงค์มาเป็น number เลือกได้และอยู่รอดรอบซิงค์', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { week: 46, subName: 'SUB-A' }), order('b', 'PO-B2', 100, { week: 'WK 47', subName: 'SUB-AB' }),
+    order('c', 'PO-C3', 100, { week: 'WK 47', subName: 'SUB-A' })], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04'), rec('r3', 'c', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  const opts = id => page.$$eval(`#${id} option`, os => os.map(o => o.value));
+  expect(await opts('srWeek')).toEqual(['', '46', 'WK 47']);
+  expect(await opts('srSub')).toEqual(['', 'SUB-A', 'SUB-AB']);
+  await pickFilter(page, 'srWeek', '46');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
+  await page.evaluate(() => renderAll());   // รอบซิงค์เติมตัวเลือกใหม่ — ค่าที่เลือก (number) ต้องไม่หลุด
+  await srSettle(page);
+  expect(await page.inputValue('#srWeek')).toBe('46');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
+  await pickFilter(page, 'srWeek', '');
+  await pickFilter(page, 'srSub', 'SUB-A');
+  expect((await cards(page)).map(c => c.ids[0]), 'SUB-A ไม่ติด SUB-AB').toEqual(['PO: PO-A1', 'PO: PO-C3']);
+  expect(await counts(page)).toEqual({ doing: '2', none: '0', done: '0', all: '2' });
+  await pickFilter(page, 'srWeek', 'WK 47');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-C3']);
+  await pickSt(page, 'done');
+  expect(await page.locator('#srList .sr-empty').textContent(), 'มีตัวกรองค้าง → คำเดียวทุกสถานะ').toBe('ไม่มีใบที่ตรงกับตัวกรอง');
+});
+
+test('38 — ตัวกรองทั้งหมดไม่ถูกจำ — โหลดหน้าใหม่กลับมาที่ขั้นแรก กำลังทำ ช่องว่าง', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { week: 'WK 46', subName: 'SUB-A' })], [rec('r1', 'a', 'trim', 10, '2026-11-04')]);
+  await openStatus(page);
+  await pickProc(page, 'trim');
+  await pickSt(page, 'all');
+  await pickFilter(page, 'srWeek', 'WK 46');
+  await pickFilter(page, 'srSub', 'SUB-A');
+  await typeSearch(page, 'PO-A');
+  await page.reload();
+  await waitReady(page);
+  await openStatus(page);
+  expect(await pressedProc(page)).toBe('winding');
+  expect(await page.locator('#srStatus button[aria-pressed="true"]').getAttribute('data-st')).toBe('doing');
+  for (const id of ['srSearch', 'srWeek', 'srSub']) expect(await page.inputValue('#' + id), id).toBe('');
+});
+
+test('39 — เล่นปุ่มขั้น ปุ่มสถานะ และตัวกรองทุกตัวแล้ว state ไม่ขยับแม้ตัวอักษรเดียว และไม่เรียก saveState หรือ doSync', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { week: 'WK 46', subName: 'SUB-A' }), order('b', 'PO-B2', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  await page.waitForTimeout(300);
+  const saved0 = await readSaved(page, K_STATE, { raw: true });
+  const st0 = await page.evaluate(() => {
+    window.__calls = { save: 0, sync: 0 };
+    const s = window.saveState, y = window.doSync;
+    window.saveState = function () { window.__calls.save++; return s.apply(this, arguments); };
+    window.doSync = function () { window.__calls.sync++; return y.apply(this, arguments); };
+    return JSON.stringify(state);
+  });
+  for (const p of ['trim', 'assembly', 'winding']) await pickProc(page, p);
+  for (const st of ['none', 'done', 'all', 'doing']) await pickSt(page, st);
+  await pickFilter(page, 'srWeek', 'WK 46');
+  await pickFilter(page, 'srSub', 'SUB-A');
+  await typeSearch(page, 'PO-A');
+  await typeSearch(page, '');
+  await pickFilter(page, 'srWeek', '');
+  await pickFilter(page, 'srSub', '');
+  expect(await page.evaluate(() => JSON.stringify(state))).toBe(st0);
+  expect(await page.evaluate(() => window.__calls)).toEqual({ save: 0, sync: 0 });
+  expect(await readSaved(page, K_STATE, { raw: true })).toBe(saved0);
+});
+
+test('40 — คำค้นและโฟกัสในช่องค้นหาอยู่รอดรอบซิงค์', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('b', 'PO-B2', 100)], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  await page.click('#srSearch');
+  await page.keyboard.type('PO-B');
+  await page.waitForTimeout(400);
+  await srSettle(page);
+  const el = await page.$('#srSearch');
+  await page.evaluate(() => { renderStatusReport(); renderAll(); });
+  await srSettle(page);
+  expect(await el.evaluate(e => e.isConnected && document.activeElement === e && e.value)).toBe('PO-B');
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-B2']);
+});
+
+test('41 — จอหน้างาน 819: ไม่มีแถบเลื่อนแนวนอน · ป้ายตัวตนไม่ตัดกลางคู่ · หัวการ์ดเห็นครบสามเลข · แถวตัวกรองไม่ล้น · เหตุผลยาวไม่ดันการ์ดล้น', async ({ page }) => {
+  await boot(page, [order('a', 'PO-DEMO-0000000001', 1000000, { pn: 'PN-DEMO-LONG-REV-C', subName: 'SUB-DEMO-LONG', week: 'WK 46 09.11.26' })], []);
+  const d = [await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'shipping', 0, d[0], { note: 'รองาน/รอชิ้นส่วนจากขั้นก่อน' }),
+    rec('r2', 'a', 'shipping', 123456, d[1])]]);
+  await page.setViewportSize({ width: 819, height: 900 });
+  await openStatus(page);
+  await pickProc(page, 'shipping');
+  const m = await page.evaluate(() => {
+    const v = document.getElementById('view-status'), f = v.querySelector('.sr-flt'), c = v.querySelector('.sr-c').getBoundingClientRect();
+    return { view: v.scrollWidth <= v.clientWidth, doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      flt: f.scrollWidth <= f.clientWidth && [...f.children].every(x => x.getBoundingClientRect().right <= f.getBoundingClientRect().right + 0.5),
+      tv: [...v.querySelectorAll('.sr-tv')].map(t => t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)),
+      k: [...v.querySelectorAll('.sr-c .sr-k')].map(k => k.getBoundingClientRect().right <= c.right + 0.5),
+      box: [...v.querySelectorAll('.sr-d')].every(x => x.getBoundingClientRect().right <= c.right + 0.5) };
+  });
+  expect(m).toMatchObject({ view: true, doc: true, flt: true, box: true });
+  expect(m.k).toEqual([true, true, true]);
+  for (const h of m.tv) expect(h, 'ป้ายตัวตนอยู่บรรทัดเดียว').toBeLessThanOrEqual(1.5);
+});
+
+test('78 — ปุ่มที่มองเห็นในแท็บมีแค่ปุ่มขั้นกับปุ่มสถานะ · กดทุกปุ่มแล้วปุ่มนั้นถูกเลือก', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  const n = await page.evaluate(() => PROCESSES.length + 4);
+  const vis = () => page.$$eval('#view-status button', bs => bs.filter(b => b.offsetParent !== null).map(b => b.dataset.proc ? 'p:' + b.dataset.proc : 's:' + b.dataset.st));
+  const all = await vis();
+  expect(all.length).toBe(n);
+  for (const k of all) {
+    const sel = k.startsWith('p:') ? `#srProcBtns button[data-proc="${k.slice(2)}"]` : `#srStatus button[data-st="${k.slice(2)}"]`;
+    await page.click(sel);
+    await srSettle(page);
+    expect(await page.getAttribute(sel, 'aria-pressed'), k).toBe('true');
+  }
+});
+
+test('81 — ข้อตกลง 26: รายการก่อนวันสั่งเกิน 30 วัน หรือหลังวันนี้ เป็นกล่องวันที่ผิดท้ายการ์ด ยอดยังนับ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100000, { orderDate: '2026-11-01' }), order('n', 'PO-N2', 100000, { orderDate: '' })], []);
+  const tmr = await dayOf(page, 1);
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 10, '2026-11-03'), rec('r2', 'a', 'winding', 20, '2026-11-04'), rec('r3', 'a', 'winding', 30, '2026-11-05'),
+    rec('r4', 'a', 'winding', 1, '2000-01-01'), rec('r5', 'a', 'winding', 2, '2026-09-15'), rec('r6', 'a', 'winding', 4, tmr),
+    rec('r7', 'a', 'winding', 8, '2026-10-05'), rec('n1', 'n', 'winding', 5, tmr)
+  ]].map(x => x.reverse()));
+  await page.click('.tab-btn[data-tab="daily"]');
+  await page.check('#dayShowAll');
+  const onDaily = (await page.locator('#dayTable tbody tr', { hasText: 'PO-A1' }).locator('td').nth(6).innerText()).trim();
+  await openStatus(page);
+  const c = await cardOf(page, 'PO-A1');
+  const span = await page.evaluate(() => daysBetween('2026-10-05', todayISO()) + 1);
+  expect(c.boxes.length, 'ไม่มีเส้นเวลาจากปี 2000 (แดงถ้าถอดเงื่อนไขใหม่)').toBeLessThan(200);
+  const tl = c.boxes.filter(b => !b.cls.includes('bad'));
+  expect(tl.length, 'เส้นเวลาเริ่ม 5 ต.ค. (ก่อนวันสั่ง 27 วัน = ปกติ) ถึงวันนี้').toBe(span);
+  expect(tl[0].dd).toBe('2026-10-05');
+  const bad = c.boxes.slice(tl.length);
+  expect(bad.map(b => b.dd)).toEqual(['2000-01-01', '2026-09-15', tmr]);
+  expect(bad.every(b => b.cls.includes('bad') && b.h === 'วันที่ผิด')).toBe(true);
+  // ใบไม่มีวันสั่งเรียงขึ้นก่อน (วันสั่งว่าง) — หาการ์ดจากกุญแจ ไม่ใช่ลำดับ
+  const titles = await page.$$eval('#srList [data-sr-key="winding|a"] .sr-d.bad', ds => ds.map(d => d.getAttribute('title')));
+  expect(titles[0]).toContain('ก่อนวันสั่ง (01/11/2026) เกิน 30 วัน');
+  expect(titles[1]).toContain('ก่อนวันสั่ง (01/11/2026) เกิน 30 วัน');
+  expect(titles[2]).toContain('เป็นวันหลังวันนี้');
+  expect(c.nums[1], 'ยอดรวมยังนับทุกรายการ').toBe('75');
+  expect(c.nums[1]).toBe(onDaily);
+  const n = await cardOf(page, 'PO-N2');
+  expect(n.boxes.map(b => [b.h, b.dd]), 'ใบไม่มีวันสั่ง: ใช้แค่หลังวันนี้').toEqual([['วันที่ผิด', tmr]]);
+  expect(await page.$eval('#srList [data-sr-key="winding|n"] .sr-d.bad', d => d.getAttribute('title'))).toContain('เป็นวันหลังวันนี้');
+});
+
+test('83 — Sub-Name บนการ์ดขึ้นเฉพาะตอนตัวกรอง Sub-Name เป็นทั้งหมด · สัปดาห์ขึ้นตลอด · การ์ดเป็นกรอบเดิม', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { subName: 'SUB-A', week: 'WK 46' }), order('b', 'PO-B2', 100, { subName: 'SUB-A', week: 'WK 47' })], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  const ids = async () => (await cards(page)).map(c => c.ids);
+  expect(await ids()).toEqual([['PO: PO-A1', 'P/N: PN-DEMO-a', 'SUB-A', 'WK 46'], ['PO: PO-B2', 'P/N: PN-DEMO-b', 'SUB-A', 'WK 47']]);
+  const h = await cardEls(page);
+  await pickFilter(page, 'srSub', 'SUB-A');
+  expect(await ids()).toEqual([['PO: PO-A1', 'P/N: PN-DEMO-a', 'WK 46'], ['PO: PO-B2', 'P/N: PN-DEMO-b', 'WK 47']]);
+  expect(await sameAs(page, h)).toEqual([0, 1]);
+  await pickFilter(page, 'srSub', '');
+  expect((await ids())[0]).toContain('SUB-A');
+  expect(await sameAs(page, h)).toEqual([0, 1]);
+});
+
+test('92 — กลับเข้าแท็บกลางคันทยอยวาด: ตัวจับปุ่มแท็บวาดใหม่ รายการครบเท่าเลขบนปุ่ม (Tess #160 ข้อ 1)', async ({ page }) => {
+  await bigScene(page);
+  const mid = await page.evaluate(() => {
+    const t = n => document.querySelector(`.tab-btn[data-tab="${n}"]`).click();
+    t('status'); const a = document.getElementById('srList').children.length;
+    t('daily'); t('status');
+    return a;
+  });
+  expect(mid, 'ฉากต้องใหญ่พอให้ยังวาดไม่ครบตอนออกจากแท็บ').toBeLessThan(600);
+  await page.waitForSelector('#srList[aria-busy="false"]', { state: 'attached', timeout: 5000 })
+    .catch(() => { throw new Error('aria-busy ค้าง true — กลับเข้าแท็บแล้วไม่ได้เริ่มรอบใหม่'); });
+  const c = await counts(page);
+  expect(await page.locator('#srList article.sr-c').count()).toBe(Number(c.doing));
+  expect(c.doing).toBe('600');
+});
+
+test('93 — การ์ดที่วาดพังเป็นการ์ดบอกเหตุ ใบอื่นวาดต่อครบ aria-busy ถึง false (Tess #160 ข้อ 3)', async ({ page }) => {
+  await bigScene(page);
+  await page.evaluate(() => {
+    window.__srCardHtml = srCardHtml;
+    window.srCardHtml = function (row) { if (row.o.id === 'o150') throw new Error('ทดสอบการ์ดพัง'); return window.__srCardHtml.apply(this, arguments); };
+  });
+  try {
+    await page.click('.tab-btn[data-tab="status"]');
+    await srSettle(page, 1);
+    expect(await page.locator('#srList article.sr-c').count()).toBe(Number((await counts(page)).doing));
+    const err = page.locator('#srList [data-sr-key="winding|o150"]');
+    expect(await err.locator('.sr-err').count()).toBe(1);
+    expect(await err.textContent()).toContain('PO-0150');
+    expect(await err.textContent()).toContain('แสดงใบนี้ไม่ได้');
+    expect(await err.getAttribute('style')).toMatch(/^contain-intrinsic-size:\s*auto \d+px;?$/);
+  } finally {
+    await page.evaluate(() => { window.srCardHtml = window.__srCardHtml; });
+  }
+});
+
+test('94 — "เกิน N" บนหัวการ์ดมีกล่องที่อธิบายเสมอ — รายการวันที่ผิดที่ทำให้เกินบอก "เกินยอดสั่ง" แต่หัวยังลายขีด (Tess #158)', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 1000), order('b', 'PO-B2', 1000)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, 1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('a1', 'a', 'winding', 300, d[0]), rec('a2', 'a', 'winding', 300, d[1]), rec('a3', 'a', 'winding', 600, d[2]),
+    rec('b1', 'b', 'winding', 700, d[0]), rec('b2', 'b', 'winding', 500, d[1]), rec('b3', 'b', 'winding', 100, 'xyz')
+  ]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const look = po => page.$$eval('#srList .sr-c', (cs, po) => {
+    const c = cs.find(x => x.querySelector('.sr-tv').textContent === 'PO: ' + po);
+    return { left: c.querySelectorAll('.sr-k b')[2].textContent,
+      boxes: [...c.querySelectorAll('.sr-d')].map(d => ({ cls: d.className.replace('sr-d', '').trim(), over: d.textContent.includes('เกินยอดสั่ง'),
+        img: getComputedStyle(d.querySelector('.sr-h')).backgroundImage, title: d.getAttribute('title') })) };
+  }, po);
+  const a = await look('PO-A1');
+  expect(a.left).toBe('เกิน 200');
+  const an = a.boxes.filter(b => !b.cls.includes('bad'));
+  expect(an.some(b => b.over || b.cls.includes('over')), 'กล่องปกติรวม 600 ไม่เกิน').toBe(false);
+  const ab = a.boxes.find(b => b.cls.includes('bad'));
+  expect(ab.over, 'กล่องวันที่ผิดที่ทำให้เกินบอกตัวเอง').toBe(true);
+  expect(ab.cls).not.toContain('over');
+  expect(ab.img, 'หัวยังลายขีด ไม่ใช่แดงทึบ').toContain('repeating-linear-gradient');
+  expect(ab.title).toContain('ยอดสะสมถึงรายการนี้ 1,200 เกินยอดสั่ง');
+  const b = await look('PO-B2');
+  expect(b.left).toBe('เกิน 300');
+  expect(b.boxes.map(x => x.cls), 'ครบแล้ว → เส้นเวลาจบวันสุดท้ายที่คีย์').toEqual(['', 'over', 'bad']);
+  expect(b.boxes[2].over, 'วันที่ผิดหลังจุดเกินก็บอกเกินยอดสั่ง').toBe(true);
 });
