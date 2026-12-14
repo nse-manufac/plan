@@ -932,6 +932,25 @@ test('แถวที่โฟกัสยังอยู่ในกรอบ �
   expect(await scrolls(page), 'ห้ามเลื่อนทั้งกรอบตารางและหน้า').toEqual(before);
 });
 
+test('คนเลื่อนแถวที่โฟกัสออกไปเอง แล้วรอบซิงค์วาดใหม่ — ห้ามดึงจอกลับไปหา (คู่กับข้อ "ใบข้างบนถูกซ่อน")', async ({ page }) => {
+  /* Tess #151 §12 ข้อ 1: เดิมตัวคืนโฟกัสเลื่อนตามทุกครั้งที่ช่องอยู่นอกจอ ไม่ดูว่าก่อนวาดเห็นอยู่ไหม
+   * คนที่เลื่อนลงไปอ่านแถวอื่นจึงถูกดึงกลับทุกครั้งที่เครื่องอื่นคีย์ยอด · ตอนนี้จำ "ก่อนวาด" ไว้ (noteGap().seen)
+   * ข้อ "ใบข้างบนถูกซ่อน" ข้างบนคือทิศตรงข้าม (เห็นอยู่ แล้วข้อมูลดันออก → ต้องเลื่อนตาม) ต้องเขียวคู่กัน */
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const orders = manyOrders(60);
+  await open(page, [], orders);
+  const target = orders[5].id;
+  await boxOf(page, target).focus();
+  await page.evaluate(() => { document.querySelector('#entryTable').closest('.table-wrap').scrollTop = 1500; });
+  expect(await inView(boxOf(page, target)), 'ฉาก: แถวที่โฟกัสต้องอยู่นอกจอแล้ว').toBe(false);
+  const before = await scrolls(page);
+  expect(before[0], 'ฉาก: กรอบเลื่อนอยู่จริง').toBeGreaterThan(0);
+
+  await page.evaluate(() => renderAll());
+  expect(await page.evaluate(() => document.activeElement.dataset.order), 'โฟกัสต้องยังอยู่ที่ใบเดิม').toBe(target);
+  expect(await scrolls(page), 'จอต้องไม่เด้งกลับไปหาแถวที่โฟกัส').toEqual(before);
+});
+
 test('ข้อความ "ถูกยกเลิกไว้" ต้องหาย เมื่อไม่มี record ของแถวนั้นเหลืออยู่เลย', async ({ page }) => {
   /* ผลตรวจ codex: ลบข้อมูลทั้งหมดแล้วนำเข้าใบเดิมวันเดียวกัน — ไม่มี record ที่ยกเลิกแล้ว ข้อความต้องไม่ค้าง */
   await open(page, [rec({ voided: true })]);
