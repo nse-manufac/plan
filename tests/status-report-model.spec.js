@@ -240,7 +240,7 @@ test('กล่องเรียงเก่า → ใหม่ ทุกว�
   expect(heads, 'วันอาทิตย์เป็นกล่องของตัวเอง').toEqual(['ส. 05/12', 'อา. 06/12']);
 });
 
-test('ยังไม่ครบจบที่วันนี้ · ครบแล้วจบที่วันสุดท้ายที่คีย์ · มีรายการลงวันหน้าจบที่วันนั้น', async ({ page }) => {
+test('ยังไม่ครบจบที่วันนี้ · ครบแล้วจบที่วันสุดท้ายที่คีย์ · รายการลงวันหน้าเป็นวันที่ผิด เส้นเวลายังจบที่วันนี้ (ข้อตกลง 26)', async ({ page }) => {
   await boot(page, [], []);
   const [m5, m3, m1, today, p2] = await Promise.all([-5, -3, -1, 0, 2].map(n => dayOf(page, n)));
   await page.evaluate(([m5, m3, m1, p2]) => {
@@ -255,7 +255,9 @@ test('ยังไม่ครบจบที่วันนี้ · ครบ�
   expect(await last('PO-D1'), 'กำลังทำ → วิ่งถึงวันนี้').toBe(today);
   expect((await timelineOf(page, 'winding', 'PO-D1')).length).toBe(4);
   expect(await last('PO-E1'), 'ครบแล้ว → จบวันสุดท้ายที่คีย์').toBe(m3);
-  expect(await last('PO-F1'), 'มีรายการลงวันหน้า → จบที่วันนั้น').toBe(p2);
+  // ข้อตกลง 26 (14 ธ.ค. 2569): หลังวันนี้ = วันที่ผิด ต่อท้ายการ์ด ไม่ยืดเส้นเวลา (เดิมจบที่วันนั้น)
+  expect(await last('PO-F1'), 'รายการลงวันหน้าไม่ยืดเส้นเวลา').toBe(today);
+  expect(await page.evaluate(() => srRows('winding').find(x => x.o.poNo === 'PO-F1').badDates.map(r => r.id))).toEqual(['r5']);
 });
 
 test('วันแรกนับรายการยอด 0 ด้วย · ใบไม่มีรายการไม่มีกล่อง', async ({ page }) => {
