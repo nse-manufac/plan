@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-13.3">
+<meta name="app-version" content="2026-12-14.1">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -779,8 +779,8 @@
     <h2>ยอดของแต่ละ PO ทุกวัน ในขั้นเดียว</h2>
     <div id="srProcBtns" class="sr-bar"></div>
     <div class="sr-bar"><span class="sr-lbl">สถานะของขั้นนี้</span><div id="srStatus"></div></div>
-    <ul class="sr-lg" aria-label="ความหมายของสีหัววันที่"><li><span class="sr-sw" aria-hidden="true"></span>ผลิตได้</li><li><span class="sr-sw zero" aria-hidden="true"></span>ยอด 0 มีเหตุผล</li>
-      <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านเป็นตัวเลขไม่ได้</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li></ul>
+    <ul class="sr-lg" aria-label="ความหมายของสีหัววันที่"><li><span class="sr-sw" aria-hidden="true"></span>ผลิตได้</li><li><span class="sr-sw zero" aria-hidden="true"></span>คีย์ไว้ว่าผลิต 0</li>
+      <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านไม่ได้ / วันที่ผิด</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li></ul>
     <div id="srList"></div>
   </div>
 </section>
@@ -1258,7 +1258,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-13.3"></script>
-<script src="app.js?v=2026-12-13.3"></script>
+<script src="core/dates.js?v=2026-12-14.1"></script>
+<script src="app.js?v=2026-12-14.1"></script>
 </body>
 </html>

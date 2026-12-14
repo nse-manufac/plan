@@ -3601,7 +3601,8 @@ function srTimeline(row, today){
 /** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
 let srProc = null, srStatus = 'doing';
 const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เริ่ม'], ['done','ครบแล้ว'], ['all','ทั้งหมด']];
-/** srMemo = html ล่าสุดของแต่ละการ์ด (element → html) · srLast = ผลการวาดล่าสุด (ใบ 5ค ใช้แก้การ์ดเดียว) */
+/** srMemo = html ล่าสุดของแต่ละการ์ด (element → html)
+ * srLast = ผลการวาดล่าสุด · ตอนนี้เขียนอย่างเดียว ยังไม่มีใครอ่าน — เก็บไว้รอใบ 5ค (แก้การ์ดเดียว) อย่าลบ */
 const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '';
 /** ตรวจ `#rrggbb` เอง — validProcessList() ไม่ตรวจช่อง color และ escapeHtml ไม่กัน `;` `url(...)` (CLAUDE.md สีขั้น G3) */
 function srColor(p){ const c = String((PROCESS_BY_ID[p] || {}).color || ''); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#6b7280'; }
@@ -3677,7 +3678,9 @@ function srCardHtml(row, P, today, showSub){
     + `<div class="sr-body">${boxes ? `<div class="sr-days">${boxes}</div>` : 'ยังไม่มีการคีย์ยอดของขั้นนี้'}</div></article>`;
 }
 
-/** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · `run.sum` สะสมยอดที่อ่านได้ ตัดสินหัวแดง · "วันนี้" ซ้อนได้ทุกแบบ */
+/** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · "วันนี้" ซ้อนได้ทุกแบบ
+ * `run.sum` สะสมเฉพาะยอดที่อ่านเป็นตัวเลขได้ ไม่ใช่ 0 และวันที่ถูก · ใบที่ยอดสั่งว่างหรืออ่านไม่ได้ (`row.oq == null`) ไม่สะสมเลย
+ * เพราะ `+=` อยู่หลัง `&&` (short-circuit) · ใช้ตัดสินหัวแดง "เกินยอดสั่ง" อย่างเดียว ไม่ใช่ยอดรวมบนการ์ด */
 function srBoxHtml(it, row, run, today){
   const r = it.r, q = r ? Number(r.qty) : NaN, d = it.d || String(r.date == null ? '' : r.date);
   const note = r ? String(r.note == null ? '' : r.note).trim() : '', head = it.d ? srDay(it.d).head : 'วันที่ผิด';

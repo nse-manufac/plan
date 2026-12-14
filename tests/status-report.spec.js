@@ -542,7 +542,25 @@ test('75 — เปลี่ยนขั้นแล้วสีหัวกา�
   }
   expect(await legend.evaluate(e => e.isConnected), 'แถบสัญลักษณ์เป็น HTML คงที่ ไม่ถูกวาดใหม่').toBe(true);
   expect(await page.locator('#view-status .sr-lg li').allInnerTexts()).toEqual(
-    ['ผลิตได้', 'ยอด 0 มีเหตุผล', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านเป็นตัวเลขไม่ได้', 'วันนี้']);
+    ['ผลิตได้', 'คีย์ไว้ว่าผลิต 0', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านไม่ได้ / วันที่ผิด', 'วันนี้']);
+});
+
+test('Tess #158 — ยอด 0 ที่ไม่มีเหตุผลก็หัวเทา · แถบสัญลักษณ์เรียกหัวเทาว่า "คีย์ไว้ว่าผลิต 0" ไม่อ้างว่ามีเหตุผล', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  const d = await dayOf(page, -1);
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 0, d)]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const c = await cardOf(page, 'PO-A1');
+  expect(c.boxes[0]).toMatchObject({ q: '0', t: [] });
+  expect(c.boxes[0].cls.split(' '), 'ไม่มีเหตุผลก็ได้คลาส zero').toContain('zero');
+  const sw = await page.evaluate(() => [
+    getComputedStyle(document.querySelector('#srList .sr-d.zero .sr-h')).backgroundColor,
+    getComputedStyle(document.querySelector('#view-status .sr-lg .sr-sw.zero')).backgroundColor]);
+  expect(sw[0], 'หัวกล่องสีเดียวกับตัวอย่างในแถบสัญลักษณ์').toBe(sw[1]);
+  const zeroItem = await page.locator('#view-status .sr-lg li:has(.sr-sw.zero)').innerText();
+  expect(zeroItem).toBe('คีย์ไว้ว่าผลิต 0');
+  expect(await page.locator('#view-status .sr-lg').innerText()).not.toContain('มีเหตุผล');
 });
 
 test('76 — G3: สีขั้นที่ซิงค์มาผิดรูปแบบใช้เทาแทน · ไม่แตกหน้า · ไม่ยิงคำขอออกเน็ต · สีไม่อยู่ใน HTML ของการ์ด', async ({ page }) => {
