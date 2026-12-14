@@ -87,6 +87,15 @@ const DELTAWIP_COLS = ['id','orderId','week','wip','fileName',
 const DELIVERYLOG_COLS = ['id','no','date','unit','week','groups','lines','qty',
   'deviceName','createdAt','updatedAt','voided'];
 
+// ชื่อผู้ตรวจรายวัน (13 ธ.ค. 2569 · แท็บสถานะการผลิตรายขั้น) — หนึ่งแถว = หนึ่งกล่อง (ใบ+ขั้น+วัน)
+//   id      `${orderId}|${process}|${date}` คิดจากกุญแจ ไม่สุ่ม → สองเครื่องลงกล่องเดียวกันได้แถวเดียว ที่ส่งถึงทีหลังชนะ
+//   qtyAt   ยอดของกล่องตอนตรวจ "เป็นข้อความเสมอ" (QUOTE) แอปเทียบกับยอดตอนนี้เพื่อขึ้น "ต้องตรวจใหม่"
+//   checkedAt เวลาที่กดบันทึก (timestamp) · deviceName เครื่องที่ลงล่าสุด (ทับทุกครั้ง)
+//   voided  แอปเขียน false เสมอ (ไม่มีปุ่มลบ) — มีไว้ให้ยกเลิกชื่อได้วันหน้าโดยไม่ต้อง redeploy
+// ⚠️ เติมคอลัมน์ให้ตารางนี้วันหน้า ต้องเติม KEEP_IF_ABSENT พร้อมกัน (เครื่องรุ่นเก่าจะล้างช่องใหม่ · แบบ DeltaWip)
+const DAYCHECK_COLS = ['id','orderId','process','date','checker','qtyAt','checkedAt',
+  'deviceName','createdAt','updatedAt','voided'];
+
 // คอลัมน์ที่ doPushRows ต้องคงค่าเดิมไว้ ถ้าแถวที่ส่งมาไม่มีช่องนั้นเลย (undefined)
 // ⚠️ เครื่องที่ยังใช้แอปรุ่นเก่าไม่รู้จักคอลัมน์ตัวแก้มือ cleanForPush ของมันจึงไม่ส่งช่องพวกนี้
 //    ถ้าไม่กันไว้ toRow จะเขียนค่าว่างทับ — ยอดที่หัวหน้าแก้มือไว้หายเงียบ ๆ ทุกครั้งที่เครื่องนั้นซิงค์แถวนั้น
@@ -100,7 +109,7 @@ var KEEP_IF_ABSENT = { DeltaWip: ['wipOverride', 'overrideNote', 'overrideBy', '
 //    ตกหล่นที่ไหนที่หนึ่งจะไม่มี error แต่ข้อมูลคอลัมน์นั้นจะหายเงียบ ๆ ทุกครั้งที่ซิงค์
 //    (planSupport เคยตกหล่นแบบนี้มาตั้งแต่ issue #17 จนถึง 30 ส.ค. 2026)
 var ROW_TABLES = { Orders: ORDER_COLS, Records: RECORD_COLS, DeliveryNotes: DELIVERY_COLS,
-                   DeltaWip: DELTAWIP_COLS, DeliveryLog: DELIVERYLOG_COLS };
+                   DeltaWip: DELTAWIP_COLS, DeliveryLog: DELIVERYLOG_COLS, DayChecks: DAYCHECK_COLS };
 
 // คอลัมน์ที่เก็บ "วันปฏิทินล้วน" (YYYY-MM-DD) — Sheets ชอบแปลงสตริงพวกนี้เป็นเซลล์ชนิดวันที่ให้เอง
 // ถ้าไม่กันไว้ พออ่านกลับด้วย getValues() จะได้ Date object แทนสตริง ทำให้ client คำนวณ deadline พัง
@@ -108,7 +117,8 @@ var DATE_ONLY_COLS = {
   Orders: ['orderDate', 'planWinding', 'planAssembly', 'planSupport', 'planInspection'],
   Records: ['date'],
   DeliveryNotes: ['date'],
-  DeliveryLog: ['date']
+  DeliveryLog: ['date'],
+  DayChecks: ['date']
 };
 // เผื่อ Sheets แปลง timestamp เต็ม (เช่น updatedAt) เป็นเซลล์ชนิดวันที่-เวลาด้วยเช่นกัน — ต่างจาก
 // DATE_ONLY_COLS ตรงที่แปลงกลับด้วย toISOString() (คง เวลา+โซน ไว้) ไม่ใช่ 'yyyy-MM-dd'
@@ -117,7 +127,8 @@ var TIMESTAMP_COLS = {
   Records: ['createdAt', 'updatedAt'],
   DeliveryNotes: ['createdAt', 'updatedAt'],
   DeltaWip: ['createdAt', 'updatedAt', 'overrideAt'],
-  DeliveryLog: ['createdAt', 'updatedAt']
+  DeliveryLog: ['createdAt', 'updatedAt'],
+  DayChecks: ['createdAt', 'updatedAt', 'checkedAt']
 };
 
 // คอลัมน์ที่ต้องคงเป็น "ข้อความ" ทั้งที่ไม่ใช่วันที่ — Sheets แปลงสตริงที่เป็นตัวเลขล้วนเป็นตัวเลขเอง
@@ -144,7 +155,8 @@ var TEXT_COLS = { DeliveryLog: ['no', 'week'] };
  * ⚠️ เติมเฉพาะค่าชนิด string · ตัวเลข/boolean ที่ส่งมาเขียนตามเดิม (แอปส่ง note เป็นข้อความเสมอ)
  * ⚠️ ไม่ได้ใส่ note ใน TEXT_COLS ด้วย เพราะ ' อย่างเดียวพอแล้วตามผลทดลอง และไม่ต้องเสีย setNumberFormat ทุก push
  * ⚠️ ค่าเก่าที่อยู่ในชีตแล้วไม่ถูกแตะ — มีผลเฉพาะแถวที่ถูก push หลัง deploy */
-var QUOTE_COLS = { Records: ['note', 'noteBy', 'fixNote', 'fixBy'] };   // ชื่อกับวิธีแก้ก็พิมพ์เองทุกตัวอักษร
+var QUOTE_COLS = { Records: ['note', 'noteBy', 'fixNote', 'fixBy'],   // ชื่อกับวิธีแก้ก็พิมพ์เองทุกตัวอักษร
+                   DayChecks: ['checker', 'qtyAt'] };   // ชื่อผู้ตรวจ · ยอดตอนตรวจ ('1,250' ห้ามกลายเป็น 1250)
 
 // ═══════════ จุดเข้า ═══════════
 function doGet(e)  { return handle(e, {}); }
@@ -548,6 +560,7 @@ function setupSheets() {
   sheetOf('DeliveryNotes', DELIVERY_COLS);
   sheetOf('DeltaWip', DELTAWIP_COLS);
   sheetOf('DeliveryLog', DELIVERYLOG_COLS);
+  sheetOf('DayChecks', DAYCHECK_COLS);
   sheetOf('Meta', ['key', 'value']);
   SpreadsheetApp.getUi().alert('สร้างชีตครบแล้ว');
 }

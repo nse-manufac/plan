@@ -345,7 +345,9 @@ const SYNC_DATE_COLS = {
   Orders: ['orderDate','planWinding','planAssembly','planSupport','planInspection'],
   Records: ['date'],
   DeliveryNotes: ['date'],
-  DeliveryLog: ['date']
+  DeliveryLog: ['date'],
+  // 🚨 checkedAt เป็น timestamp ห้ามอยู่ที่นี่ (C1) — ถูกตัดเหลือวันแล้วเวลาลงชื่อหาย · หากล่องด้วย id เท่านั้น ห้ามประกอบจาก date
+  DayChecks: ['date']
 };
 // ชื่อเดิมอ้างจากรายการเดียวข้างบน ไม่ใช่ประกาศซ้ำ — มีที่เดียวจึงหลุดจากกันไม่ได้
 const ORDER_DATE_FIELDS = SYNC_DATE_COLS.Orders;
@@ -443,6 +445,8 @@ function defaultState(){
     deltaWip:[],
     // log การออกใบส่งสินค้า — ซิงค์ข้ามเครื่อง ต่างจาก importHistory ที่เป็นของเครื่องใครเครื่องมัน
     deliveryLog:[],
+    // ชื่อผู้ตรวจรายวัน (ใบ 5ก · 13 ธ.ค. 2569) — แถวละกล่อง id = orderId|process|date · ชีต DayChecks
+    dayChecks:[],
     importHistory:[]
   };
 }
@@ -461,6 +465,7 @@ function loadState(raw){   // raw = ข้อความ JSON จาก Indexed
       deliveryNotes: Array.isArray(parsed.deliveryNotes)? parsed.deliveryNotes : [],
       deltaWip: Array.isArray(parsed.deltaWip)? parsed.deltaWip : [],
       deliveryLog: Array.isArray(parsed.deliveryLog)? parsed.deliveryLog : [],
+      dayChecks: Array.isArray(parsed.dayChecks)? parsed.dayChecks : [],
       importHistory: Array.isArray(parsed.importHistory)? parsed.importHistory : []
     });
   }catch(e){ console.error('loadState failed', e); return defaultState(); }
@@ -638,6 +643,7 @@ function prepareState(){
   state.deliveryNotes.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
   state.deltaWip.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
   state.deliveryLog.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
+  state.dayChecks.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
 
   const unshifted = unshiftShiftedOrders(state.orders);
 
@@ -648,6 +654,7 @@ function prepareState(){
   state.records.forEach(r=>{ if(normalizeRowDates(r, RECORD_DATE_FIELDS)){ r._dirty = true; fixed++; } });
   state.deliveryNotes.forEach(d=>{ if(normalizeRowDates(d, DELIVERY_DATE_FIELDS)){ d._dirty = true; fixed++; } });
   state.deliveryLog.forEach(d=>{ if(normalizeRowDates(d, SYNC_DATE_COLS.DeliveryLog)){ d._dirty = true; fixed++; } });
+  state.dayChecks.forEach(d=>{ if(normalizeRowDates(d, SYNC_DATE_COLS.DayChecks)){ d._dirty = true; fixed++; } });
   if(fixed) console.info(`ซ่อมวันที่ที่เพี้ยนจากการซิงค์ ${fixed} รายการ`);
   if(fixed || unshifted) saveState();
 }
@@ -709,7 +716,7 @@ function defaultSyncCfg(){
    *    (ไม่ถึงกับข้อมูลหาย เพราะ since ที่เป็น undefined ทำให้ดึงมาทั้งตาราง
    *     แต่เป็นความไม่ตรงกันที่ไม่มีอะไรฟ้อง) · มีเทสคุมไว้แล้วใน gs-server.spec.js */
   return {url:'', token:'', auto:true, lastPullOrders:'', lastPullRecords:'', lastPullDeliveryNotes:'', lastPullDeliveryLog:'',
-          lastPullDeltaWip:'', lastOkAt:'', state:'off', error:''};
+          lastPullDeltaWip:'', lastPullDayChecks:'', lastOkAt:'', state:'off', error:''};
 }
 function loadSyncCfg(){
   try{
@@ -769,7 +776,10 @@ const SYNC_COLS = {
   // log การออกใบส่งสินค้า — หนึ่งแถว = หนึ่งครั้งที่กดออกใบสำเร็จ (เจ้าของสั่ง 10 ต.ค. 2026)
   // no (เลขที่ใบ) คิดจากหน่วย+วัน จึงซ้ำได้เมื่อออกใบเดิมซ้ำ — กุญแจของแถวคือ id
   DeliveryLog: ['id','no','date','unit','week','groups','lines','qty',
-                'deviceName','createdAt','updatedAt','voided']
+                'deviceName','createdAt','updatedAt','voided'],
+  // ชื่อผู้ตรวจรายวัน (ใบ 5ก) — เหตุผลของแต่ละคอลัมน์อยู่ที่ DAYCHECK_COLS ใน google-apps-script.gs ที่เดียว
+  DayChecks: ['id','orderId','process','date','checker','qtyAt','checkedAt',
+              'deviceName','createdAt','updatedAt','voided']
 };
 
 /** เอาเฉพาะคอลัมน์ที่ประกาศไว้ขึ้นไป — ฟิลด์ภายในเครื่องอย่าง _dirty ไม่ถูกส่ง (D2) */
@@ -835,7 +845,8 @@ function renderSyncBadge(){
                 + state.records.filter(r=>r._dirty).length
                 + state.deliveryNotes.filter(d=>d._dirty).length
                 + state.deltaWip.filter(d=>d._dirty).length
-                + state.deliveryLog.filter(d=>d._dirty).length;
+                + state.deliveryLog.filter(d=>d._dirty).length
+                + state.dayChecks.filter(d=>d._dirty).length;
   let cls='', text='';
   if(!syncCfg.url){ text = 'ยังไม่เชื่อมต่อ'; }
   else if(syncCfg.state==='busy'){ cls='busy'; text = 'กำลังซิงค์...'; }
@@ -938,6 +949,23 @@ async function doSync(silent = true){
       console.warn('ซิงค์ log ใบส่งสินค้าไม่สำเร็จ — เซิร์ฟเวอร์อาจยังไม่ได้ re-deploy', e.message);
     }
 
+    // ── ชื่อผู้ตรวจรายวัน (ใบ 5ก) ─────────────────────────────────
+    // แยก try/catch เหตุผลเดียวกับข้างบน — Apps Script ที่ยังไม่ redeploy ตอบ "ไม่รู้จักตาราง"
+    // ชื่อค้าง _dirty ขึ้น "รอส่ง" ไม่หาย ตารางอื่นซิงค์ครบ (3-grant §12.7)
+    let rc = {added:0, updated:0};
+    try{
+      const dirtyChk = state.dayChecks.filter(d=>d._dirty);
+      if(dirtyChk.length){
+        const res = await gsApi('pushRows', {table:'DayChecks', rows: dirtyChk.map(r=>cleanForPush(r, 'DayChecks'))});
+        dirtyChk.forEach(d=>{ d._dirty=false; if(res.serverTime) d.updatedAt=res.serverTime; });
+      }
+      const pulledChk = await gsApi('pullRows', {table:'DayChecks', since: syncCfg.lastPullDayChecks});
+      rc = mergeRowsInto(state.dayChecks, pulledChk.rows||[], SYNC_DATE_COLS.DayChecks, serverWins);
+      syncCfg.lastPullDayChecks = pulledChk.serverTime;
+    }catch(e){
+      console.warn('ซิงค์ชื่อผู้ตรวจไม่สำเร็จ — เซิร์ฟเวอร์อาจยังไม่ได้ re-deploy', e.message);
+    }
+
     const pulledOrders = await gsApi('pullRows', {table:'Orders', since: syncCfg.lastPullOrders});
     const ro = mergeRowsInto(state.orders, pulledOrders.rows||[], ORDER_DATE_FIELDS, serverWins);
     // แถวที่เพิ่งดึงลงมาอาจเป็นแถวที่คอลัมน์เลื่อน — คลายให้ตรงนี้ด้วย ไม่ใช่รอให้คนรีโหลดหน้า
@@ -961,7 +989,7 @@ async function doSync(silent = true){
     saveState(); saveSyncCfg();
     syncCfg.state = 'ok'; syncCfg.lastOkAt = new Date().toISOString();
     renderSyncBadge();
-    const pulledCount = ro.added+ro.updated+rr.added+rr.updated+rd.added+rd.updated+rw.added+rw.updated+rl.added+rl.updated;
+    const pulledCount = ro.added+ro.updated+rr.added+rr.updated+rd.added+rd.updated+rw.added+rw.updated+rl.added+rl.updated+rc.added+rc.updated;
     if(pulledCount > 0 || processesChanged) renderAll();
     if(!silent) toast(`ซิงค์แล้ว · รับมา ${pulledCount}`
       + (heldOrders.length ? ` · ⚠️ ไม่ส่ง ${heldOrders.length} ใบที่วันที่ผิด — นำเข้าไฟล์แผนที่ถูกทับ` : ''));
@@ -3857,6 +3885,21 @@ function srBoxHtml(it, row, run, today){
   const now = it.d === today, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(d)}</small>`;
   return `<div class="sr-d${cls}${now ? ' today' : ''}" data-d="${escapeHtml(d)}" title="${escapeHtml(tip)}">`
     + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}</div>`;
+}
+
+/** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ⚠️ ใบ 5ก ยังไม่มีผู้เรียกบนจอ (ช่องลงชื่อมาใบ 5ค)
+ *  key = `orderId|process|date` (วันที่ดิบของกล่อง รวมกล่องวันที่ผิด) — 🚨 หาแถวด้วย id เท่านั้น ห้ามประกอบจากช่อง date
+ *  name ผู้เรียกปรับมาแล้ว (ยุบเว้นวรรค ≤ 40 · ว่างไม่เรียก) · qtyAt = ยอดตอนตรวจเป็นข้อความ (srCur)
+ *  พิมพ์ทับไม่เก็บชื่อเดิม — เจ้าของเลือก 13 ธ.ค. 2569 (3ก) · สองเครื่องลงกล่องเดียวกัน ที่ส่งถึงชีตทีหลังชนะ (2ก)
+ *  🚫 ห้าม splice แถว (B1) · id/createdAt คงเดิม (B4) · deviceName ทับทุกครั้ง (ต่างจาก Records)
+ *  🚨 ไม่เรียก renderAll() — จอแก้เฉพาะกล่องนั้นเอง (3-grant §12.10 ข้อ 5ค-4) */
+function saveDayCheck(key, oid, proc, date, name, qtyAt){
+  const now = new Date().toISOString(), row = state.dayChecks.find(d=> d.id === key);
+  const v = {checker: name, qtyAt, checkedAt: now, deviceName: state.deviceName || '',
+    voided: false, updatedAt: now, _dirty: true};
+  if(row) Object.assign(row, v);
+  else state.dayChecks.push(Object.assign({id: key, orderId: oid, process: proc, date, createdAt: now}, v));
+  saveState(); renderSyncBadge(); doSync();
 }
 
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------

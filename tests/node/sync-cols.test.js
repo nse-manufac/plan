@@ -51,6 +51,9 @@ const FROZEN = {
   DeltaWip: ['id', 'orderId', 'week', 'wip', 'fileName', 'deviceName', 'createdAt', 'updatedAt',
     'voided', 'wipOverride', 'overrideNote', 'overrideBy', 'overrideAt'],
   DeliveryLog: ['id', 'no', 'date', 'unit', 'week', 'groups', 'lines', 'qty',
+    'deviceName', 'createdAt', 'updatedAt', 'voided'],
+  // ชื่อผู้ตรวจรายวัน — ตารางใหม่ 13 ธ.ค. 2569 (ใบ 5ก) · ชีตสร้างจากรายการนี้ตั้งแต่แรก จึงไม่มีประวัติให้ยืนยัน
+  DayChecks: ['id', 'orderId', 'process', 'date', 'checker', 'qtyAt', 'checkedAt',
     'deviceName', 'createdAt', 'updatedAt', 'voided']
 };
 

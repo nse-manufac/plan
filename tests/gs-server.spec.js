@@ -228,7 +228,7 @@ test('ห้ามล้างนาฬิกาซิงค์ที่อื�
  * (CTO เจอตอนประเมิน 7 ก.ย. 2026 · เจ้าของให้รวบไว้กับการ redeploy รอบถัดไป) */
 // ⚠️ เพิ่มตารางใหม่ใน ROW_TABLES แล้วต้องเติมชื่อที่นี่ด้วย — ด่านนี้ไล่ทีละตารางที่เขียนไว้
 //    ไม่ได้อ่านจาก .gs เอง · ตารางที่ไม่อยู่ในรายการนี้คือตารางที่ไม่มีใครคุม (ผู้ตรวจทักไว้ใน #102)
-for (const table of ['Orders', 'Records', 'DeliveryNotes', 'DeltaWip', 'DeliveryLog']) {
+for (const table of ['Orders', 'Records', 'DeliveryNotes', 'DeltaWip', 'DeliveryLog', 'DayChecks']) {
   test(`${table} — voided ที่เป็นข้อความในชีต ต้องกลับมาเป็น boolean`, async () => {
     const { api, book } = loadGs();
     api.doPushRows(table, [{ id: 'X1', voided: false }], 'A');
@@ -541,4 +541,64 @@ test('Records (ง) — ข้อความเสี่ยงในสาม�
     const r = got.find(x => x.id === 'G' + i);
     expect([r.noteBy, r.fixNote, r.fixBy], `ค่า ${JSON.stringify(v)} เพี้ยนระหว่างซิงค์`).toEqual([v, v, v]);
   });
+});
+
+/* ── DayChecks — ชื่อผู้ตรวจรายวัน (ใบ 5ก · 13 ธ.ค. 2569) ──────────────────────
+ * หนึ่งแถว = หนึ่งกล่อง (ใบ+ขั้น+วัน) · id คิดจากกุญแจ ไม่สุ่ม → สองเครื่องลงกล่องเดียวกันได้แถวเดียว
+ * checker/qtyAt อยู่ใน QUOTE_COLS · date อยู่ใน DATE_ONLY · checkedAt เป็น timestamp (ห้ามถูกตัดเป็นวัน)
+ * ชื่อ ยอด และชื่อเครื่องทั้งหมดเป็นข้อมูลสมมติ */
+const DCHK = (over = {}) => Object.assign({ id: 'PO-T001|winding|2026-12-13', orderId: 'PO-T001',
+  process: 'winding', date: '2026-12-13', checker: 'ผู้ตรวจสมมติ', qtyAt: '120',
+  checkedAt: '2026-12-13T08:15:30.123Z', deviceName: 'เครื่องทดสอบ ก',
+  createdAt: '2026-12-13T08:15:30.123Z', voided: false }, over);
+
+test('DayChecks — push แล้ว pull ได้ทุกคอลัมน์ · ชื่อขึ้นต้น = และ \' · ยอดตอนตรวจ "1,250" "120" "" กลับมาเป็นข้อความเดิมตรงตัว', async () => {
+  const { api, book } = loadGs();
+  const cases = [['=SUM(1,2)', '1,250'], ["'ขึ้นต้นอัญประกาศ", '120'], ['ผู้ตรวจสมมติ', ''], ['0123', '12%']];
+  const rows = cases.map(([checker, qtyAt], i) => DCHK({ id: 'PO-T00' + i + '|winding|2026-12-13',
+    orderId: 'PO-T00' + i, checker, qtyAt }));
+  expect(api.doPushRows('DayChecks', rows, 'เครื่องทดสอบ ก').ok).toBe(true);
+  expect(book.getSheetByName('DayChecks').rows[0], 'หัวตารางของแผ่นใหม่ต้องตรง DAYCHECK_COLS')
+    .toEqual(api.ROW_TABLES.DayChecks);
+  const got = api.doPullRows('DayChecks', '').rows;
+  expect(got.length).toBe(cases.length);
+  rows.forEach(sent => {
+    const r = got.find(x => x.id === sent.id);
+    for (const c of api.ROW_TABLES.DayChecks) {
+      if (c === 'updatedAt') continue;   // เซิร์ฟเวอร์ประทับเอง (D4)
+      expect(r[c], `${sent.id} คอลัมน์ ${c} เพี้ยนระหว่างซิงค์`).toEqual(sent[c]);
+    }
+    expect(typeof r.qtyAt, `qtyAt ${JSON.stringify(sent.qtyAt)} ต้องกลับมาเป็นข้อความ`).toBe('string');
+    expect(r.updatedAt, 'updatedAt ต้องเป็นเวลาของเซิร์ฟเวอร์').toMatch(/^\d{4}-\d\d-\d\dT/);
+  });
+});
+
+test('DayChecks — สองเครื่องส่งกล่องเดียวกัน ชีตมีแถวเดียว เป็นค่าของที่ส่งทีหลัง · createdAt ของแถวคงเดิม', async () => {
+  /* เครื่อง ข ดึงแถวของเครื่อง ก ลงมาแล้วพิมพ์ทับ — saveDayCheck คง createdAt เดิมไว้ (B4) จึงส่ง createdAt เดิมขึ้นมา
+   * ⚠️ ถ้าเครื่อง ข ยังไม่เคยดึงแถวนั้น มันสร้างแถวเองด้วย createdAt ของมัน แล้วที่ส่งทีหลังชนะทั้งแถว (2ก)
+   *    .gs ไม่มีตัวกัน createdAt (ไม่แตะ doPushRows ตามแผน §12.4) — ข้อนี้ไม่ได้อ้างว่ากรณีนั้นคงเดิม */
+  const { api, book } = loadGs();
+  const first = DCHK();
+  api.doPushRows('DayChecks', [first], 'เครื่องทดสอบ ก');
+  api.doPushRows('DayChecks', [DCHK({ checker: 'ผู้ตรวจอีกคน', qtyAt: '125', deviceName: 'เครื่องทดสอบ ข',
+    checkedAt: '2026-12-13T09:00:00.000Z' })], 'เครื่องทดสอบ ข');
+  const sheet = book.getSheetByName('DayChecks');
+  expect(sheet.getLastRow(), 'กล่องเดียวกันต้องมีแถวเดียว (หัวตาราง + 1)').toBe(2);
+  const rows = api.doPullRows('DayChecks', '').rows;
+  expect(rows.length).toBe(1);
+  expect([rows[0].checker, rows[0].qtyAt, rows[0].deviceName, rows[0].checkedAt])
+    .toEqual(['ผู้ตรวจอีกคน', '125', 'เครื่องทดสอบ ข', '2026-12-13T09:00:00.000Z']);
+  expect(rows[0].createdAt, 'createdAt ต้องคงค่าของครั้งแรก').toBe(first.createdAt);
+});
+
+test('DayChecks — date ที่ชีตแปลงเป็นวันที่กลับมาเป็น YYYY-MM-DD · checkedAt ที่ชีตแปลงกลับมาเป็น ISO เต็ม', async () => {
+  const { api, book } = loadGs();
+  api.doPushRows('DayChecks', [DCHK()], 'เครื่องทดสอบ ก');
+  const sheet = book.getSheetByName('DayChecks');
+  const head = sheet.rows[0];
+  sheet.rows[1][head.indexOf('date')] = new Date('2026-12-13T00:00:00.000Z');          // จำลอง Sheets แปลงชนิดเอง
+  sheet.rows[1][head.indexOf('checkedAt')] = new Date('2026-12-13T08:15:30.123Z');
+  const r = api.doPullRows('DayChecks', '').rows[0];
+  expect(r.date, 'date ต้องได้สตริงวันล้วน ไม่ใช่ Date object').toBe('2026-12-13');
+  expect(r.checkedAt, 'checkedAt ต้องได้ ISO เต็ม ไม่ถูกตัดเหลือวัน').toBe('2026-12-13T08:15:30.123Z');
 });
