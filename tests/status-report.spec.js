@@ -1,4 +1,8 @@
-// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ใบ 3 — สี บับเบิล ความเร็ว · ยังไม่มีปุ่มแท็บ)
+// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ใบ 3 — สี บับเบิล ความเร็ว · ใบ 3ข — ทยอยวาด · ยังไม่มีปุ่มแท็บ)
+//
+// ⚠️ ใบ 3ข: การ์ดถูกทยอยวาด (#srList aria-busy="true" ระหว่างวาด) — ทุกครั้งที่เรียก renderStatusReport()/renderAll()
+//    หรือกดปุ่ม ต้อง srSettle(page) ก่อนอ่านการ์ด · และการ์ดนอกจอใช้ content-visibility:auto ซึ่ง innerText ได้ค่าว่าง
+//    จึงอ่านด้วย textContent (ไม่ขึ้นกับการจัดหน้า)
 //
 // ใบนี้ยังไม่มีปุ่มแท็บ (มาใบ 4) จึงเปิดหน้าด้วย openStatus() ที่สลับ .view.active แล้วเรียก renderStatusReport()
 // ข้อมูลทุกตัวเป็นของสมมติ (PO-A1 · PN-DEMO-… · SUB-A) · repo เป็น public (F3)
@@ -46,16 +50,21 @@ async function boot(page, orders, records, processes = PROCS) {
   await waitReady(page);
 }
 
+/** รอจนทยอยวาดครบ (ใบ 3ข) */
+const srSettle = page => page.waitForSelector('#srList[aria-busy="false"]', { state: 'attached' });
 /** ยังไม่มีปุ่มแท็บจนใบ 4 — สลับ view เองแล้ววาด (ใบ 4 เปลี่ยนเป็น page.click ที่ปุ่มแท็บ) */
-const openStatus = page => page.evaluate(() => {
-  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-  document.getElementById('view-status').classList.add('active');
-  renderStatusReport();
-});
+const openStatus = async page => {
+  await page.evaluate(() => {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-status').classList.add('active');
+    renderStatusReport();
+  });
+  await srSettle(page);
+};
 /** วันที่ห่างจากวันนี้ของหน้าเว็บ n วัน */
 const dayOf = (page, n) => page.evaluate(n => addDaysISO(todayISO(), n), n);
-const pickProc = (page, p) => page.locator(`#srProcBtns button[data-proc="${p}"]`).click();
-const pickSt = (page, st) => page.locator(`#srStatus button[data-st="${st}"]`).click();
+const pickProc = (page, p) => page.locator(`#srProcBtns button[data-proc="${p}"]`).click().then(() => srSettle(page));
+const pickSt = (page, st) => page.locator(`#srStatus button[data-st="${st}"]`).click().then(() => srSettle(page));
 const pressedProc = page => page.locator('#srProcBtns button[aria-pressed="true"]').getAttribute('data-proc');
 /** การ์ดบนจอ ย่อเหลือของที่คนอ่านเห็น */
 const cards = page => page.$$eval('#srList .sr-c', cs => cs.map(c => ({
@@ -63,11 +72,11 @@ const cards = page => page.$$eval('#srList .sr-c', cs => cs.map(c => ({
   nums: [...c.querySelectorAll('.sr-k b')].map(b => b.textContent),
   oqTitle: c.querySelector('.sr-k b').getAttribute('title'),
   x: (c.querySelector('.sr-x') || {}).textContent || null,
-  body: c.querySelector('.sr-body').innerText.trim(),
+  body: c.querySelector('.sr-body').textContent.trim(),
   boxes: [...c.querySelectorAll('.sr-d')].map(d => ({
     cls: d.className, h: d.querySelector('.sr-h').textContent, dd: d.dataset.d,
     q: (d.querySelector('.sr-q') || {}).textContent || null,
-    t: [...d.querySelectorAll('.sr-t')].map(t => t.innerText.replace(/\n/g, ' '))
+    t: [...d.querySelectorAll('.sr-t')].map(t => [...t.childNodes].map(n => n.nodeName === 'BR' ? ' ' : n.textContent).join(''))
   }))
 })));
 const cardOf = async (page, po) => (await cards(page)).find(c => c.ids[0] === 'PO: ' + po);
@@ -107,6 +116,7 @@ test('ขั้นที่กำลังดูถูกซ่อนจาก�
     applyProcessList(composeProcesses(state.processes));
     renderAll();
   });
+  await srSettle(page);
   expect(await pressedProc(page)).toBe('winding');
   expect(await page.locator('#srProcBtns button[data-proc="support"]').count()).toBe(0);
   /* 🚨 ด่านนี้ถอดแล้วไม่ใช่แค่ "ไม่พัง" — การ์ดยังวาดขั้นที่ซ่อน แต่ยอดรวมกลายเป็น 0 ขณะกล่องมียอด (Tess 2) */
@@ -175,7 +185,7 @@ test('การ์ดบอกยอดสั่ง ยอดรวม คงเ
   }
   expect((await cardOf(page, 'PO-Q1')).oqTitle).toBe('ไม่มียอดสั่งในข้อมูล');
   expect((await cardOf(page, 'PO-M1')).oqTitle).toBe('ยอดสั่งในข้อมูลคือ "1,500" อ่านเป็นตัวเลขไม่ได้');
-  expect(await page.locator('#srList').innerText()).not.toContain('NaN');
+  expect(await page.locator('#srList').textContent()).not.toContain('NaN');
 
   // (ข) ยอดรวมติดลบอยู่กลุ่มยังไม่เริ่ม (ข้อ 24) แต่หัวการ์ดต้องไม่อ่านว่า "ยังไม่คีย์" (Tess 4)
   await pickSt(page, 'none');
@@ -185,6 +195,7 @@ test('การ์ดบอกยอดสั่ง ยอดรวม คงเ
 
   // ใบที่ไม่มีรายการเลย = "—" และไม่มีกล่อง
   await page.evaluate(() => { state.records = []; renderStatusReport(); });
+  await srSettle(page);
   const a = await cardOf(page, 'PO-A1');
   expect(a.nums).toEqual(['500', '—', '500']);
   expect(a.boxes).toEqual([]);
@@ -241,7 +252,7 @@ test('กล่องสี่แบบมีคำบนกล่อง — ไ
     ['1901-01-01', '1901-01-01', '10'], ['2026-02-30', '2026-02-30', '10'], ['abc', 'abc', '10']]);
   for (const b of c.boxes.slice(4)) expect(b.cls).toContain('bad');
   expect(c.boxes.slice(0, 4).map(b => b.dd)).toEqual(d);
-  expect(await page.locator('#srList').innerText()).not.toMatch(/[ก-๙]+\. -/);
+  expect(await page.locator('#srList').textContent()).not.toMatch(/[ก-๙]+\. -/);
   // ยอดรวมของการ์ด = ทุกกล่องที่อ่านเป็นเลขได้ รวมวันที่ผิด (buildCumMap นับอยู่แล้ว)
   expect(c.nums[1]).toBe('80');
   expect(c.x).toBe('ไม่รวม 1 รายการ');
@@ -261,7 +272,7 @@ test('กล่อง 0 ของขั้นส่งของไม่โช�
   await pickSt(page, 'all');
   const c = await cardOf(page, 'PO-A1');
   expect(c.boxes.map(b => [b.q, b.t])).toEqual([['0', []], ['0', []], ['0', ['รอรถ']]]);
-  const txt = await page.locator('#srList').innerText();
+  const txt = await page.locator('#srList').textContent();
   for (const w of words) expect(txt).not.toContain(w);
 });
 
@@ -336,6 +347,7 @@ test('วาดใหม่จากรอบซิงค์ไม่เปล�
   await pickSt(page, 'done');
   await page.locator('#srStatus button[data-st="done"]').focus();
   await page.evaluate(() => renderAll());
+  await srSettle(page);
   expect(await pressedProc(page)).toBe('assembly');
   expect(await page.locator('#srStatus button[aria-pressed="true"]').getAttribute('data-st')).toBe('done');
   expect(await page.evaluate(() => document.activeElement.dataset.st)).toBe('done');
@@ -431,6 +443,7 @@ test('28 — คงเหลือ 0 เขียว · "เกิน N" แด�
   expect(by['PO: PO-C3'], 'Tess #157: นับรายการ ไม่ใช่วัน — สองรายการวันเดียวกัน').toEqual([
     ['100', 'rgb(31, 41, 55)'], ['0', 'rgb(31, 41, 55)'], ['ไม่รวม 2 รายการ', 'rgb(146, 64, 14)'], ['100', 'rgb(31, 41, 55)']]);
   await page.evaluate(() => { state.records = []; renderStatusReport(); });
+  await srSettle(page);
   expect((await page.$$eval('#srList .sr-c:first-child .sr-k b', bs => bs.map(b => [b.textContent, getComputedStyle(b).color])))[1])
     .toEqual(['—', 'rgb(75, 85, 99)']);
 });
@@ -510,6 +523,7 @@ test('74 — หัววันที่ผลิตได้สีเดีย�
   ]]);
   await openStatus(page);
   await page.evaluate(() => { state.orders[0].orderQty = 100000; renderStatusReport(); });
+  await srSettle(page);
   const s = await boxStyles(page);
   expect(s.map(b => b.cls)).toEqual(['', 'zero', 'bad', '', 'gap today', 'bad']);
   expect(s[3].hBg, 'ยอด 1 กับ 5,000 หัวสีเดียวกัน').toBe(s[0].hBg);
@@ -632,6 +646,7 @@ test('Tess #157 ข้อ 4 — ขั้นที่โฟกัสอยู่
     applyProcessList(composeProcesses(state.processes));
     renderAll();
   });
+  await srSettle(page);
   expect(await page.evaluate(() => [document.activeElement.tagName, document.activeElement.dataset.proc]))
     .toEqual(['BUTTON', await page.evaluate(() => PROCESSES[0])]);
   expect(await page.evaluate(() => scrollY)).toBe(y);
@@ -665,6 +680,7 @@ test('31 — รอบซิงค์ที่ข้อมูลไม่เป�
   const h = await cardEls(page);
   const btn = await page.locator('#srProcBtns button[data-proc="winding"]').elementHandle();
   await page.evaluate(() => renderAll());
+  await srSettle(page);
   expect(await sameAs(page, h)).toEqual([...Array(30).keys()]);
   expect(await page.evaluate(() => scrollY)).toBe(y);
   expect(await btn.evaluate(b => b.isConnected && document.activeElement === b), 'ปุ่มตัวเดิมและยังโฟกัสอยู่').toBe(true);
@@ -680,20 +696,25 @@ test('32 · 33 — แก้รายการเดียว: เปลี่�
   expect(order0).toEqual(['PO: 300', 'PO: PO-A1', 'PO: PO-C3', 'PO: PO-D4']);
   let h = await cardEls(page);
   await page.evaluate(() => { state.records.find(r => r.id === 'r3').qty = 20; renderAll(); });
-  expect(await sameAs(page, h), 'เฉพาะการ์ด PO-C3 เป็น element ใหม่').toEqual([0, 1, -1, 3]);
+  await srSettle(page);
+  expect(await sameAs(page, h), 'ใบ 3ข: ทุกการ์ดเป็นกรอบเดิม รวม PO-C3 ที่ข้อมูลเปลี่ยน (แก้ข้างในแทนการแทน element)').toEqual([0, 1, 2, 3]);
   expect((await cardOf(page, 'PO-C3')).nums[1]).toBe('20');
   h = await cardEls(page);
   await page.evaluate(() => { state.records.find(r => r.id === 'r1').qty = 100; renderAll(); });
+  await srSettle(page);
   expect(await ids()).toEqual(['PO: 300', 'PO: PO-C3', 'PO: PO-D4']);
   expect(await sameAs(page, h)).toEqual([0, 2, 3]);
   // กลับมาอยู่กลุ่มเดิมก็ต้องกลับมาที่เดิมในลำดับ
   await page.evaluate(() => { state.records.find(r => r.id === 'r1').qty = 50; renderAll(); });
+  await srSettle(page);
   expect(await ids()).toEqual(order0);
   // ทุกใบครบ → ข้อความตอนว่างแทนการ์ด และกลับมาเป็นการ์ดได้
   await page.evaluate(() => { state.records.forEach(r => { r.qty = 100; }); renderAll(); });
+  await srSettle(page);
   expect(await page.locator('#srList > *').count()).toBe(1);
   expect(await page.locator('#srList .sr-empty').innerText()).toBe('ไม่มีใบที่กำลังทำขั้น Winding');
   await page.evaluate(() => { state.records.forEach(r => { r.qty = 10; }); renderAll(); });
+  await srSettle(page);
   expect(await ids()).toEqual(order0);
 });
 
@@ -715,26 +736,223 @@ test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์แล�
   await openStatus(page);
   expect(await page.locator('#srList .sr-c').count()).toBe(400);
   expect(await page.locator('#srList .sr-d').count()).toBe(24000);
-  const m = await page.evaluate(() => {
-    const L = document.getElementById('srList'), time = f => { void document.documentElement.offsetHeight; const a = performance.now(); f();
-      void document.documentElement.offsetHeight; return performance.now() - a; };
-    const med = a => a.slice().sort((x, y) => x - y)[2], cold = [], warm = [], one = [];
-    for (let i = 0; i < 5; i++) cold.push(time(() => { L.innerHTML = ''; srBars = ''; renderStatusReport(); }));
+  /* ใบ 3ข (3-grant-r5 §8.3): เพดานสัดส่วนวัด "เวลาทำงาน" ไม่ใช่เวลานาฬิกา — ระหว่างจับเวลาแทน window.setTimeout ชั่วคราว
+     ให้งานหน่วง 0 (ชุดถัดไปของ srPaint) เข้าคิวแล้ววนจนหมดในงานเดียว · หน่วงอื่นส่งต่อตัวจริง · คืนตัวจริงใน finally เสมอ
+     (ไม่คืน = ตัวตั้งเวลาซิงค์ของแอปพังทั้งเทสที่เหลือ) · เวลานาฬิกาถึง aria-busy="false" กับงานยาวสุดพิมพ์ไว้อย่างเดียว (CI ไม่นิ่ง) */
+  const m = await page.evaluate(async () => {
+    const L = document.getElementById('srList'), lay = () => void document.documentElement.offsetHeight, real = window.setTimeout;
+    let long = 0; new PerformanceObserver(l => l.getEntries().forEach(e => { long = Math.max(long, e.duration); })).observe({ type: 'longtask' });
+    const settle = () => new Promise(res => { if (L.getAttribute('aria-busy') === 'false') return res();
+      const mo = new MutationObserver(() => { if (L.getAttribute('aria-busy') === 'false') { mo.disconnect(); res(); } });
+      mo.observe(L, { attributes: true, attributeFilter: ['aria-busy'] }); });
+    const wall = async f => { lay(); const a = performance.now(); f(); lay(); const b = performance.now(); await settle(); lay(); return [performance.now() - a, b - a]; };
+    const work = f => {
+      const q = [];
+      window.setTimeout = (fn, d, ...x) => d ? real(fn, d, ...x) : (q.push(() => fn(...x)), 0);
+      try { lay(); const a = performance.now(); f(); while (q.length) q.shift()(); lay(); return [performance.now() - a]; }
+      finally { window.setTimeout = real; }
+    };
+    const med = a => a.slice().sort((x, y) => x[0] - y[0])[2], wcold = [], cold = [], warm = [], one = [];
+    const reset = () => { L.innerHTML = ''; srBars = ''; scrollTo(0, 0); renderStatusReport(); };
+    for (let i = 0; i < 5; i++) wcold.push(await wall(reset));
+    await new Promise(r => real(r, 50)); const longWall = long;   // งานยาวสุดนับเฉพาะรอบนาฬิกา — รอบวัดเวลาทำงานเป็นงานก้อนเดียวโดยตั้งใจ
+    for (let i = 0; i < 5; i++) cold.push(work(reset));
+    const busy = L.getAttribute('aria-busy');
     scrollTo(0, 20000);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const y = scrollY, before = [...L.children];
-    for (let i = 0; i < 5; i++) warm.push(time(() => renderStatusReport()));
+    for (let i = 0; i < 5; i++) warm.push(work(() => renderStatusReport()));
     const warmSame = L.firstElementChild === before[0] && L.lastElementChild === before[399];
-    const rec = state.records.find(r => r.orderId === 'o200');
-    for (let i = 0; i < 5; i++) one.push(time(() => { rec.qty = Number(rec.qty) + 1; renderStatusReport(); }));
+    const rec = state.records.find(r => r.orderId === 'o200'), card = before.find(e => e.dataset.srKey === 'winding|o200'), html0 = card.innerHTML;
+    for (let i = 0; i < 5; i++) one.push(work(() => { rec.qty = Number(rec.qty) + 1; renderStatusReport(); }));
     const after = [...L.children], kept = after.filter((e, i) => e === before[i]).length;
-    return { cold: med(cold), warm: med(warm), one: med(one), warmSame, kept, scrolled: scrollY - y };
+    return { wall: med(wcold)[0], first: med(wcold)[1], cold: med(cold)[0], warm: med(warm)[0], one: med(one)[0], long: longWall, warmSame, kept, busy,
+      restored: window.setTimeout === real, changed: card.isConnected && card.innerHTML !== html0, scrolled: scrollY - y };
   });
-  console.log(`[34] 24,000 กล่อง · เย็น ${m.cold.toFixed(0)} ms · อุ่น ${m.warm.toFixed(0)} ms · แก้หนึ่งรายการ ${m.one.toFixed(0)} ms`);
-  const msg = `เย็น ${m.cold.toFixed(0)} · อุ่น ${m.warm.toFixed(0)} · แก้หนึ่ง ${m.one.toFixed(0)} ms`;
+  const msg = `เวลาทำงาน: เย็น ${m.cold.toFixed(0)} · อุ่น ${m.warm.toFixed(0)} · แก้หนึ่ง ${m.one.toFixed(0)} ms | นาฬิกา: เฟรมแรก ${m.first.toFixed(0)} · เย็นถึงวาดครบ ${m.wall.toFixed(0)} · งานยาวสุด ${m.long.toFixed(0)} ms`;
+  console.log('[34] 24,000 กล่อง · ' + msg);
+  expect(m.restored, 'คืน setTimeout ตัวจริงแล้ว').toBe(true);
+  expect(m.busy, 'วนคิวจนหมด = วาดครบในงานเดียว').toBe('false');
   expect(m.cold, msg).toBeLessThan(5000);
   expect(m.warm / m.cold, msg).toBeLessThan(0.5);
   expect(m.one / m.cold, msg).toBeLessThan(0.6);
   expect(m.warmSame, 'รอบซิงค์: การ์ดแรกและสุดท้ายเป็นตัวเดิม').toBe(true);
-  expect(m.kept, 'แก้หนึ่งรายการ: อีก 399 การ์ดเป็นตัวเดิม').toBe(399);
+  expect(m.kept, 'แก้หนึ่งรายการ: ทุกการ์ดเป็นกรอบเดิม (ใบ 3ข แก้ข้างใน)').toBe(400);
+  expect(m.changed, 'การ์ดที่ข้อมูลเปลี่ยนเป็นกรอบเดิมแต่เนื้อในใหม่').toBe(true);
   expect(m.scrolled, 'จอไม่เลื่อน').toBe(0);
+});
+
+// ── ใบ 3ข: ทยอยวาด · content-visibility (3-grant-r5 ข้อ 5 เทส 84–91) ──────────
+/* ฉากใหญ่พอให้แบ่งหลายชุด (ชุดละ ~40 ms): n ใบกำลังทำ Winding ใบละ 30 กล่อง · ครึ่งแรกมียอด Trimming ด้วย (เทส 85)
+   ใส่ state ตรงแบบเทส 34 — ไม่วาด ให้แต่ละเทสเปิดแท็บเองเพื่อจับจังหวะก่อนวาดครบ */
+const bigScene = async (page, n = 600) => {
+  await boot(page, [], []);
+  await page.setViewportSize({ width: 819, height: 900 });
+  await page.evaluate(n => {
+    const t = todayISO(), os = [], rs = [];
+    const r = (id, o, p, q, date) => ({ id, orderId: o, process: p, qty: q, date, note: '', deviceName: 'เครื่องทดสอบ', voided: false });
+    for (let i = 0; i < n; i++) {
+      os.push({ id: 'o' + i, week: 'WK 01', poNo: 'PO-' + String(i).padStart(4, '0'), pn: 'PN-DEMO-' + i, subName: 'TUE-U',
+        orderQty: 100000, orderDate: '2026-01-01', status: 'active', importedAt: '2026-01-01T00:00:00.000Z' });
+      for (let k = 59; k > 0; k -= 2) rs.push(r('r' + i + '_' + k, 'o' + i, 'winding', 10 + (i % 7), addDaysISO(t, -k)));
+      if (i < n / 2) for (let k = 9; k > 0; k -= 2) rs.push(r('t' + i + '_' + k, 'o' + i, 'trim', 5, addDaysISO(t, -k)));
+    }
+    state.orders = os; state.records = rs.reverse();
+  }, n);
+};
+/** เปิดแท็บแล้วคืนทันทีหลังงานแรก (ยังไม่รอวาดครบ) */
+const startStatus = page => page.evaluate(() => {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-status').classList.add('active');
+  renderStatusReport();
+  const L = document.getElementById('srList');
+  return { busy: L.getAttribute('aria-busy'), n: L.children.length,
+    cnt: [...document.querySelectorAll('#srStatus .sr-cnt')].map(c => c.textContent) };
+});
+/** กุญแจการ์ดตามลำดับบนจอ เทียบกับลำดับที่ควรเป็น (srLast เรียงตาม srRows) */
+const keysNow = page => page.evaluate(() => ({ got: [...document.querySelectorAll('#srList > *')].map(e => e.dataset.srKey),
+  want: [...srLast.byId.keys()].map(id => srProc + '|' + id) }));
+
+test('84 — ทยอยวาด: ปุ่มและเลขครบตั้งแต่เฟรมแรก · การ์ดครบเมื่อวาดเสร็จ ลำดับตรง · ค้นด้วย Ctrl+F เจอทุก PO', async ({ page }) => {
+  await bigScene(page);
+  const s = await startStatus(page);
+  expect(s.busy, 'ระหว่างวาดต้องบอก aria-busy="true"').toBe('true');
+  expect(s.n, 'งานแรกวาดแค่ชุดแรก').toBeGreaterThan(0);
+  expect(s.n, 'งานแรกวาดแค่ชุดแรก').toBeLessThan(600);
+  await srSettle(page);
+  expect(await counts(page), 'เลขบนปุ่มเท่ากันตั้งแต่เฟรมแรก').toEqual({ doing: s.cnt[0], none: s.cnt[1], done: s.cnt[2], all: s.cnt[3] });
+  expect(s.cnt[0]).toBe('600');
+  const k = await keysNow(page);
+  expect(k.got.length).toBe(600);
+  expect(k.got).toEqual(k.want);
+  // การ์ดนอกจอยังอยู่ใน DOM ครบ (content-visibility ข้ามแค่การจัดหน้า) — textContent มี PO ทุกใบ
+  const miss = await page.evaluate(() => { const t = document.getElementById('srList').textContent;
+    return state.orders.filter(o => !t.includes(o.poNo)).length; });
+  expect(miss).toBe(0);
+});
+
+test('85 — สลับขั้นกลางคันยกเลิกรอบเก่า: ทุกการ์ดเป็นของขั้นใหม่ ไม่มีกุญแจซ้ำ', async ({ page }) => {
+  await bigScene(page);
+  const s = await page.evaluate(() => {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-status').classList.add('active');
+    renderStatusReport();
+    const n = document.getElementById('srList').children.length;
+    document.querySelector('#srProcBtns button[data-proc="trim"]').click();   // กดขั้นใหม่ก่อนชุดที่สองของ Winding
+    return n;
+  });
+  expect(s).toBeLessThan(600);
+  await srSettle(page);
+  await page.waitForTimeout(200);   // ให้ชุดค้างของรอบเก่า (ถ้ามี) ได้วิ่ง — มันต้องเลิกเอง
+  const k = await keysNow(page);
+  expect(k.got.every(x => x.startsWith('trim|')), 'ไม่มีการ์ด Winding ต่อท้าย').toBe(true);
+  expect(new Set(k.got).size).toBe(k.got.length);
+  expect(k.got).toEqual(k.want);
+  expect(k.got.length).toBe(300);
+});
+
+test('86 — รอบซิงค์แทรกระหว่างทยอย: ผลสุดท้ายเป็นข้อมูลใหม่ ไม่มีการ์ดซ้ำ ลำดับถูก', async ({ page }) => {
+  await bigScene(page);
+  await startStatus(page);
+  await page.evaluate(() => {   // แก้ใบท้ายรายการ (ยังไม่ถึงคิว) แล้วรอบซิงค์มาก่อนวาดครบ
+    state.records.find(r => r.orderId === 'o599' && r.process === 'winding').qty = 7777;
+    renderAll();
+  });
+  await srSettle(page);
+  await page.waitForTimeout(200);
+  const k = await keysNow(page);
+  expect(new Set(k.got).size).toBe(600);
+  expect(k.got).toEqual(k.want);
+  const m = await page.evaluate(() => [...document.querySelectorAll('#srList > *')].filter(el => {
+    const row = srLast.byId.get(el.dataset.srKey.split('|')[1]);
+    return el.innerHTML !== srCardHtml(row, srLast.P, srLast.today, true);
+  }).length);
+  expect(m, 'ทุกการ์ดตรงกับข้อมูลรอบล่าสุด').toBe(0);
+  expect(await page.evaluate(() => document.querySelector('#srList [data-sr-key="winding|o599"]').textContent)).toContain('7,777');
+});
+
+test('87 — ออกจากแท็บระหว่างทยอย: งานหยุด · กลับมาแล้ววาดครบ', async ({ page }) => {
+  await bigScene(page);
+  const s = await page.evaluate(() => {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-status').classList.add('active');
+    renderStatusReport();
+    document.getElementById('view-status').classList.remove('active');
+    document.getElementById('view-daily').classList.add('active');
+    return document.getElementById('srList').children.length;
+  });
+  expect(s).toBeLessThan(600);
+  await page.waitForTimeout(300);
+  expect(await page.locator('#srList > *').count(), 'ออกจากแท็บแล้วไม่วาดต่อเบื้องหลัง').toBe(s);
+  await openStatus(page);
+  const k = await keysNow(page);
+  expect(k.got.length).toBe(600);
+  expect(k.got).toEqual(k.want);
+});
+
+test('88 — ด่านเด้ง: การ์ดสูงไม่เท่าค่าเดา · ข้อมูลเปลี่ยนทุกใบและใบเหนือจอกล่องเพิ่ม → การ์ดบนสุดที่เห็นขยับไม่เกิน 1 px', async ({ page }) => {
+  /* บทเรียน wtLd #150: element ใหม่ไม่เคยถูกวาด เบราว์เซอร์ใช้ค่าเดาแทนความสูงจริง → จอเด้ง
+     ⚠️ ทำให้การ์ดสูงต่างจากค่าเดาเอง (ค่าเดา 60px) และเลื่อนผ่านทีละช่วงก่อน ให้การ์ดที่เคยถูกวาดจำความสูงจริงไว้
+     ⚠️ แก้ทุกใบ (เหมือนข้ามวัน) — ถ้า srPaint กลับไปแทน element การ์ดทุกใบจะเป็นตัวใหม่ ข้อนี้ต้องแดง */
+  await bigScene(page, 80);
+  await openStatus(page);
+  await page.addStyleTag({ content: '#view-status .sr-c{contain-intrinsic-size:auto 60px !important}' });
+  for (let y = 0; y <= 6000; y += 600) {
+    await page.evaluate(y => scrollTo(0, y), y);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+  const h = await page.evaluate(() => document.querySelector('#srList .sr-c').getBoundingClientRect().height);
+  expect(h, 'การ์ดต้องสูงต่างจากค่าเดาจริง ไม่งั้นข้อนี้ไม่ได้ตรวจอะไร').toBeGreaterThan(200);
+  const where = () => { const c = [...document.querySelectorAll('#srList .sr-c')].find(x => x.getBoundingClientRect().bottom > 0.5);
+    return { key: c.dataset.srKey, top: c.getBoundingClientRect().top }; };
+  const before = await page.evaluate(where);
+  const above = await page.evaluate(() => {
+    const top = [...document.querySelectorAll('#srList .sr-c')].findIndex(x => x.getBoundingClientRect().bottom > 0.5);
+    const o = 'o' + (top - 3), t = todayISO();
+    state.records.forEach(r => { r.qty = Number(r.qty) + 1; });
+    for (let k = 1; k <= 8; k++) state.records.push({ id: 'x' + k, orderId: o, process: 'winding', qty: 3, date: addDaysISO(t, -60 - k),
+      note: '', deviceName: 'เครื่องทดสอบ', voided: false });
+    renderAll();
+    return top;
+  });
+  expect(above, 'ต้องมีการ์ดเหนือจออย่างน้อย 3 ใบ').toBeGreaterThan(3);
+  await srSettle(page);
+  const now = await page.evaluate(where);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.waitForTimeout(150);
+  const later = await page.evaluate(where);
+  for (const [label, m] of [['ทันทีหลังวาดครบ', now], ['หลังเบราว์เซอร์วาดการ์ดจริง', later]]) {
+    expect(m.key, label + ': การ์ดบนสุดต้องเป็นใบเดิม').toBe(before.key);
+    expect(Math.abs(m.top - before.top), label + ': การ์ดบนสุดต้องไม่ขยับ').toBeLessThanOrEqual(1);
+  }
+});
+
+test('89 — การ์ดที่ข้อมูลเปลี่ยนท้ายรายการ (นอกชุดแรก) ยังเป็นกรอบเดิม เนื้อในใหม่', async ({ page }) => {
+  await bigScene(page);
+  await openStatus(page);
+  const el = await page.evaluateHandle(() => document.querySelector('#srList [data-sr-key="winding|o590"]'));
+  const html0 = await el.evaluate(e => e.innerHTML);
+  await page.evaluate(() => { state.records.find(r => r.orderId === 'o590').qty = 4321; renderAll(); });
+  await srSettle(page);
+  expect(await el.evaluate(e => e.isConnected && e === document.querySelector('#srList [data-sr-key="winding|o590"]'))).toBe(true);
+  expect(await el.evaluate((e, h) => e.innerHTML !== h && e.textContent.includes('4,321'), html0)).toBe(true);
+});
+
+test('90 — การ์ดใช้ content-visibility:auto · ค่าเดาเป็นตัวเลขล้วน · PO แปลก ๆ ไม่แตะ style (G3)', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('z', '"; background:url(//x.invalid/a); x:"', 100), order('q', "a'b<i>c</i>", 100)], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'z', 'winding', 10, '2026-11-04'), rec('r3', 'q', 'winding', 10, '2026-11-05')]);
+  await openStatus(page);
+  const m = await page.$$eval('#srList .sr-c', cs => cs.map(c => [getComputedStyle(c).contentVisibility, c.getAttribute('style')]));
+  expect(m.length).toBe(3);
+  for (const [cv, st] of m) {
+    expect(cv).toBe('auto');
+    expect(st).toMatch(/^contain-intrinsic-size:\s*auto \d+px;?$/);
+  }
+});
+
+test('91 — โหมดพิมพ์ไม่ข้ามการ์ด (content-visibility: visible)', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.$eval('#srList .sr-c', c => getComputedStyle(c).contentVisibility)).toBe('visible');
 });

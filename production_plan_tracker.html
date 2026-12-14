@@ -217,6 +217,8 @@
   #srList{display:flex;flex-direction:column;gap:12px;}
   #view-status .sr-empty{padding:28px;text-align:center;font-size:15px;color:#374151;border:1px dashed #c9d0da;border-radius:12px;}
   #view-status .sr-c{border:1px solid #c9d0da;border-radius:12px;background:#fff;overflow:hidden;}
+  /* ข้ามการจัดหน้าการ์ดนอกจอ (ข้อ 28) — ใช้ได้เพราะ srPaint แก้การ์ดในที่ ไม่แทน element (บทเรียน wtLd #150) · ค่าเดาความสูงตั้งต่อการ์ดใน srPaint */
+  #view-status .sr-c{content-visibility:auto;} @media print{#view-status .sr-c{content-visibility:visible;}}
   #view-status .sr-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 24px;padding:16px;background:var(--sr-card);}
   #view-status .sr-id{flex:1 1 240px;min-width:0;display:flex;flex-wrap:wrap;gap:4px 24px;font-size:18px;font-weight:600;line-height:26px;color:#1f2937;font-variant-numeric:tabular-nums;}
   #view-status .sr-tv{white-space:nowrap;}
