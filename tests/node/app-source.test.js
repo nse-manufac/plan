@@ -95,3 +95,17 @@ test('F4 — ทุก <script src> ต่อท้าย ?v= · ไฟล์แ
   const wrong = tags.filter(t => t.v !== want(t.file)).map(t => `${t.file}?v=${t.v ?? '(ไม่มี)'} → ควรเป็น ?v=${want(t.file)}`);
   assert.deepEqual(wrong, []);
 });
+
+test('ป้าย scriptsRan ปิดช่วง "อ่านไฟล์" ได้จริง — app.js ต้องเป็นไฟล์สุดท้ายที่หน้าโหลด และป้ายต้องอยู่หลังโค้ดระดับบนสุดทุกบรรทัด', () => {
+  // bootFailed() จับ TypeError เฉพาะก่อนป้าย (HTML ในแคชเก่ากว่าสคริปต์ · Tess #156 รอบ 3 · #159)
+  // ไฟล์ที่โหลดหลัง app.js รันหลังป้ายเสมอ → TypeError ของไฟล์นั้นหลุดตัวกัน หน้าตายเงียบแบบเดิม
+  // งานแยกไฟล์ (§3.1) จะเพิ่มไฟล์อีกหลายไฟล์ — วันที่มีไฟล์ใหม่ต่อท้าย ต้องย้ายป้ายไปท้ายไฟล์นั้น แล้วแก้เทสนี้ตาม
+  const tags = scriptTags();
+  assert.ok(tags.length > 0, 'ไม่พบแท็ก <script src> เลย — ตัวอ่านแท็กอาจพัง');
+  assert.equal(tags[tags.length - 1].file, 'app.js', 'ไฟล์สุดท้ายที่หน้าโหลดต้องเป็น app.js (ไฟล์ที่ติดป้าย scriptsRan)');
+  const src = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const MARK = "document.documentElement.dataset.scriptsRan = '1';";
+  assert.equal(src.split(MARK).length - 1, 1, 'ต้องติดป้ายที่เดียว');
+  const after = src.slice(src.indexOf(MARK) + MARK.length).replace(/\/\/[^\n]*/g, '').trim();
+  assert.equal(after, 'openState();', 'หลังป้ายต้องเหลือแค่ openState() — โค้ดระดับบนสุดที่อยู่หลังป้ายจะหลุดช่วงที่จับ TypeError');
+});
