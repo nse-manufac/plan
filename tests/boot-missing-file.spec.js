@@ -114,3 +114,62 @@ test('ไฟล์ขาดตอนวาดจอทุกรอบ — ขึ
   await page.waitForTimeout(1500);
   expect(navs.length, 'โหลดใหม่ได้ครั้งเดียว').toBe(2);
 });
+
+/* ---------- HTML ในแคชเก่ากว่าสคริปต์ = element ใหม่ยังไม่มีในหน้า (Tess #156 รอบ 3) ----------
+ * โค้ดที่ผูก listener ตอนอ่านไฟล์ได้ null → TypeError ไม่ใช่ ReferenceError · ของเดิมตัวกันถอย หน้าตายเงียบ
+ * จำลองด้วยการเปลี่ยน id ของหน้าต่างเหตุผลใน HTML ที่เสิร์ฟ (ผลเหมือน HTML รุ่นก่อนที่ยังไม่มีมัน) */
+const HTML_ANCHOR = 'id="noteDlg"';
+const HTML_GONE = 'id="noteDlg_ยังไม่มีในรุ่นนี้"';
+
+test('HTML ในแคชเก่ากว่าสคริปต์ (element ขาด) — โหลดใหม่แบบข้ามแคชเองครั้งเดียว แล้วใช้งานได้', async ({ page }) => {
+  let served = 0;
+  await page.route(url => url.hostname === '127.0.0.1' && /\.html$/.test(url.pathname), async route => {
+    const res = await route.fetch();
+    const body = await res.text();
+    if (!body.includes(HTML_ANCHOR) || served++ > 0) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, body: body.replace(HTML_ANCHOR, HTML_GONE) });
+  });
+  const navs = trackNavigations(page);
+  await page.goto(APP);
+
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.stateReady)).toBe('1');
+  // นับ served เป็น "อย่างน้อย 2" — ตัวเช็ก "มีรุ่นใหม่" ขอ HTML ซ้ำเองหลังโหลดเสร็จ · ตัววัดจริงคือ navs
+  expect(served, 'HTML ต้องถูกขอใหม่ในรอบที่สอง').toBeGreaterThanOrEqual(2);
+  expect(navs.length, 'โหลดหน้าใหม่หนึ่งครั้งพอดี').toBe(2);
+  expect(navs[1]).toMatch(/\?_v=\d+/);
+  await expect(page.locator('#bootFailed')).toHaveCount(0);
+  await expect(page.locator('#noteDlg'), 'รอบที่สองต้องได้ HTML ครบ').toHaveCount(1);
+});
+
+test('HTML ขาด element ทุกรอบ — ขึ้นข้อความให้กด Ctrl+F5 ห้ามวนโหลด และห้ามหน้าตายเงียบ', async ({ page }) => {
+  let hits = 0;
+  await page.route(url => url.hostname === '127.0.0.1' && /\.html$/.test(url.pathname), async route => {
+    const res = await route.fetch();
+    const body = await res.text();
+    if (body.includes(HTML_ANCHOR)) hits++;
+    return route.fulfill({ response: res, body: body.replace(HTML_ANCHOR, HTML_GONE) });
+  });
+  const navs = trackNavigations(page);
+  await page.goto(APP);
+
+  await expect(page.locator('#bootFailed')).toBeVisible();
+  await expect(page.locator('#bootFailed')).toContainText('Ctrl+F5');
+  expect(hits, 'ต้องเปลี่ยน id ได้จริง ไม่งั้นเทสนี้ไม่ได้ตรวจอะไร').toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  expect(navs.length, 'โหลดใหม่ได้ครั้งเดียว').toBe(2);
+});
+
+test('TypeError ตอนวาดจอ (ข้อมูลแปลก) — ต้องไม่เด้งโหลดใหม่ ไม่บังจอ ใช้ต่อได้บางส่วนเหมือนเดิม', async ({ page }) => {
+  // TypeError จับเฉพาะระหว่างอ่านไฟล์ · ช่วงวาดจอใน openState() ต้องคงกติกาเดิม (ผู้ตรวจ #99)
+  const navs = trackNavigations(page);
+  const patched = await patchAppSource(page, 'function renderAll(){',
+    "function renderAll(){ if(!window.__boomed){ window.__boomed = 1; throw new TypeError('จำลองข้อมูลแปลก'); }");
+  await page.goto(APP);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.stateReady)).toBe('1');
+  await page.waitForTimeout(800);
+
+  expect(patched(), 'หา renderAll ไม่เจอ — เทสนี้ไม่ได้จำลองอะไร').toBe(1);
+  expect(navs.length, 'ต้องไม่โหลดใหม่').toBe(1);
+  await expect(page.locator('#bootFailed')).toHaveCount(0);
+  await expect(page.locator('#toast')).toContainText('เปิดหน้าไม่สมบูรณ์');
+});
