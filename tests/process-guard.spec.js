@@ -47,7 +47,7 @@ test('แถบเตือนต้องเห็นได้ทุกหน�
   await open(page, [rec('r1', 'coating', 300)]);
   // ⚠️ เพิ่มแท็บใหม่ทุกครั้งที่มีแท็บใหม่ — รายการนี้คือสิ่งเดียวที่คุมว่าแถบเห็นได้ทุกหน้า
   //    (แท็บ daily ตกหล่นไปจนผู้ตรวจ #118 รอบเจ็ดจับได้ · ตัวแอปถูกอยู่ แถบอยู่นอกทุก .view)
-  for (const tab of ['entry', 'daily', 'delivery', 'fg', 'wiptrend', 'data']) {
+  for (const tab of ['entry', 'daily', 'status', 'delivery', 'fg', 'wiptrend', 'data']) {
     await page.click(`.tab-btn[data-tab="${tab}"]`);
     await expect(warn(page), 'หน้า ' + tab).toBeVisible();
   }

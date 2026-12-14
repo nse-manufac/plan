@@ -215,6 +215,8 @@
   #srStatus .btn:last-child{border-right:0;}
   #view-status .sr-cnt{margin-left:8px;font-variant-numeric:tabular-nums;}
   #srList{display:flex;flex-direction:column;gap:12px;}
+  #view-status .sr-flt label{font-size:14px;font-weight:600;color:#374151;} #view-status .sr-flt :is(input,select){font-size:15px;color:#1f2937;}
+  #view-status .sr-err{font-weight:600;color:#991b1b;}   /* การ์ดที่วาดพัง (Tess #160 ข้อ 3) */
   #view-status .sr-empty{padding:28px;text-align:center;font-size:15px;color:#374151;border:1px dashed #c9d0da;border-radius:12px;}
   #view-status .sr-c{border:1px solid #c9d0da;border-radius:12px;background:#fff;overflow:hidden;}
   /* ข้ามการจัดหน้าการ์ดนอกจอ (ข้อ 28) — ใช้ได้เพราะ srPaint แก้การ์ดในที่ ไม่แทน element (บทเรียน wtLd #150) · ค่าเดาความสูงตั้งต่อการ์ดใน srPaint */
@@ -560,6 +562,7 @@
   <button class="tab-btn active" data-tab="import">📥 นำเข้าแผน</button>
   <button class="tab-btn" data-tab="entry">✍️ บันทึกยอดรายวัน</button>
   <button class="tab-btn" data-tab="daily">📅 ยอดรายวันทุกขั้น</button>
+  <button class="tab-btn" data-tab="status">📋 สถานะการผลิตรายขั้น</button>
   <button class="tab-btn" data-tab="delivery">🚚 ใบส่งสินค้า</button>
   <button class="tab-btn" data-tab="fg">📦 ยอดคงคลัง FG</button>
   <!-- 🔒 ป้าย "📊 Dashboard" — เจ้าของสั่งเปลี่ยนชื่อ 13 พ.ย. 2569 (เดิม "📉 ยอดค้างรายวัน")
@@ -568,6 +571,8 @@
        ⚠️ อยู่ช่องที่หกเหมือนเดิม ซึ่งเป็น **ช่องที่แท็บแดชบอร์ดเดิมเคยอยู่** พอดี
           (แดชบอร์ดอยู่ช่อง 6 · แท็บนี้อยู่ช่อง 7 · ลบอันแรกแล้วอันนี้เลื่อนมาแทนที่)
           คำเดียวกัน ไอคอนเดียวกัน ช่องเดียวกัน = คุณพ่อของเจ้าของกดที่เดิมได้
+       ⚠️ ตั้งแต่ 14 ธ.ค. 2569 ปุ่ม `📊 Dashboard` อยู่ช่องที่เจ็ด เพราะแท็บสถานะการผลิตรายขั้นแทรกหลังยอดรายวันทุกขั้น
+          เจ้าของรับรู้แล้ว 12 ธ.ค. 2569 (ข้อตกลง 9 ของงานแท็บสถานะ) — สองบรรทัดบนเป็นประวัติ
        🚨 **คำอังกฤษ `Dashboard` = แท็บนี้ · คำไทย "แดชบอร์ด" = ตารางราย P/N ที่ถูกลบ**
           กติกานี้คือสิ่งที่ทำให้ประวัติใน CLAUDE.md กับคอมเมนต์ทั้งไฟล์ยังอ่านได้
           `tests/dashboard.spec.js` คุมไว้ -->
@@ -790,12 +795,15 @@
 </section>
 
 <!-- ================= TAB: STATUS (สถานะการผลิตรายขั้น) ================= -->
-<!-- ยังไม่มีปุ่มแท็บจนใบ 4 · renderStatusReport() ใน app.js วาดสามกล่องข้างใน · แถบสัญลักษณ์เป็นของคงที่ -->
+<!-- ปุ่มแท็บ data-tab="status" (ใบ 4) · renderStatusReport() ใน app.js วาดปุ่มขั้น ปุ่มสถานะ และการ์ด · ตัวกรองกับแถบสัญลักษณ์เป็นของคงที่ (สคริปต์ไม่วาดทับ จึงไม่เสียโฟกัส/คำที่พิมพ์ในรอบซิงค์) -->
 <section id="view-status" class="view">
   <div class="panel">
     <h2>ยอดของแต่ละ PO ทุกวัน ในขั้นเดียว</h2>
     <div id="srProcBtns" class="sr-bar"></div>
     <div class="sr-bar"><span class="sr-lbl">สถานะของขั้นนี้</span><div id="srStatus"></div></div>
+    <div class="sr-bar sr-flt"><label for="srSearch">ค้นหา PO / P/N</label><input id="srSearch" type="text" autocomplete="off" placeholder="พิมพ์ PO หรือ P/N">
+      <label for="srWeek">สัปดาห์</label><select id="srWeek"><option value="">ทั้งหมด</option></select>
+      <label for="srSub">Sub-Name</label><select id="srSub"><option value="">ทั้งหมด</option></select></div>
     <ul class="sr-lg" aria-label="ความหมายของสีหัววันที่"><li><span class="sr-sw" aria-hidden="true"></span>ผลิตได้</li><li><span class="sr-sw zero" aria-hidden="true"></span>คีย์ไว้ว่าผลิต 0</li>
       <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านไม่ได้ / วันที่ผิด</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li></ul>
     <div id="srList"></div>

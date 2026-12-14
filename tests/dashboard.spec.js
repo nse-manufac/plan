@@ -58,9 +58,9 @@ test('แท็บแดชบอร์ดเดิมต้องไม่ม�
   await open(page);
   await expect(page.locator('.tab-btn[data-tab="dashboard"]'), 'ปุ่มแท็บต้องไม่มี').toHaveCount(0);
   await expect(page.locator('#view-dashboard'), 'ตัวหน้าต้องไม่มี').toHaveCount(0);
-  // และแท็บที่เหลือต้องครบเจ็ด ไม่ใช่หายตามไปด้วย
+  // และแท็บที่เหลือต้องครบ ไม่ใช่หายตามไปด้วย · 14 ธ.ค. 2569 แท็บสถานะการผลิตรายขั้นแทรกหลัง daily (Dashboard ขยับเป็นช่องที่เจ็ด)
   expect(await page.locator('.tab-btn').evaluateAll(b => b.map(x => x.dataset.tab)))
-    .toEqual(['import', 'entry', 'daily', 'delivery', 'fg', 'wiptrend', 'data']);
+    .toEqual(['import', 'entry', 'daily', 'status', 'delivery', 'fg', 'wiptrend', 'data']);
   /* 🔒 **เจ้าของสั่งย้ายชื่อ "Dashboard" มาให้แท็บนี้เมื่อ 13 พ.ย. 2569**
      ข้อนี้คือสิ่งที่ทำให้คำสั่งนั้นมีผลต่อไป และกันความสับสนที่แรงที่สุดของการเปลี่ยนชื่อ:
      คนที่เห็นปุ่มชื่อ Dashboard แล้วไปแก้โค้ดของ `renderDashTable` ซึ่งไม่มีอยู่แล้ว
