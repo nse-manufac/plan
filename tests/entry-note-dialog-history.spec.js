@@ -139,6 +139,19 @@ test('G3: ข้อความทดสอบในเหตุผล ชื่
   expect(await page.evaluate(() => window.__x)).toBeUndefined();
 });
 
+test('G3: วันที่ของ record ที่ซิงค์มาเป็นอะไรก็ได้ — คอลัมน์วันที่ของประวัติและแถวคำปิดเก่าไม่แทรกแท็ก (Tess #161 ข้อ 2)', async ({ page }) => {
+  /* `ndDm()` ตัดตัวอักษรจากวันที่ดิบ แล้วไปลง innerHTML ของ #ndList · ห้ามแก้ `ndDm` เอง — ที่อื่นใช้กับ textContent */
+  await open(page, [rec({ date: '1999-<b-<i', note: 'เหตุผลวันแปลก', noteBy: 'ผู้กรอก ก' }),
+    rec({ orderId: OID2, date: '1999-<u-<s', note: 'เคลียร์แล้ว' })]);
+  await openDlg(page);
+  expect(await page.locator('#ndList b, #ndList i').count(), 'ไม่มีแท็กแทรกเข้ามา').toBe(0);
+  expect((await histRows(page))[0][0], 'เห็นตัวอักษรตามจริง').toBe('<i/<b');
+  await page.click('#ndClose');
+  await openDlg(page, OID2);
+  expect(await page.locator('#ndList u, #ndList s').count(), 'แถวคำปิดเก่าก็ไม่แทรก').toBe(0);
+  expect((await histRows(page))[0][0]).toBe('<s/<u');
+});
+
 // ── ชนกันระหว่างเครื่อง (ข้อ 10 61) ────────────────────────────────────────────────────────
 
 test('ชนกัน — ช่องที่ยังไม่ได้พิมพ์เติมค่าใหม่ให้ ปุ่มยังเป็นบันทึก · ไม่เติมชื่อ · ไม่ถือว่าค้าง Esc ปิดได้ทีเดียว', async ({ page }) => {
@@ -201,6 +214,34 @@ test('เครื่องอื่นยกเลิกระหว่าง�
   await page.focus('#ndSave').catch(() => {});
   await page.evaluate(() => { document.getElementById('ndSave').focus(); });
   expect(await focusedId(page), 'ปุ่มที่ล็อกรับโฟกัสไม่ได้ — ต้องไม่ตก BODY').not.toBe('');
+});
+
+test('ชนกัน — เปิดตอนยังไม่มีเหตุผล แล้วเครื่องอื่นบันทึกเหตุผล: ส่วนวิธีแก้ต้องโผล่ ลงวิธีแก้ได้ไม่ต้องปิดเปิดใหม่ (Tess #161 ข้อ 4)', async ({ page }) => {
+  await open(page, [rec()]);
+  await openDlg(page);
+  await expect(page.locator('#ndFixSec'), 'ฉาก: ยังไม่มีเหตุผล = ไม่มีส่วนวิธีแก้').toBeHidden();
+  await otherDevice(page, { note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ข' });
+  await expect(page.locator('#ndNote')).toHaveValue('เครื่องเสีย');
+  await expect(page.locator('#ndFixSec')).toBeVisible();
+  await page.fill('#ndFix', 'เปลี่ยนใบมีด');
+  await page.fill('#ndFixBy', 'หัวหน้า ค');
+  await page.click('#ndSave');
+  await expect(dlg(page)).toBeHidden();
+  const r = await recOf(page);
+  expect([r.note, r.noteBy, r.fixNote, r.fixBy]).toEqual(['เครื่องเสีย', 'ผู้กรอก ข', 'เปลี่ยนใบมีด', 'หัวหน้า ค']);
+});
+
+test('ชนกัน — เครื่องอื่นบันทึกเหตุผลระหว่างเปิด แล้วคนลบช่องจนว่าง: บรรทัดส้มต้องขึ้นตามค่าใหม่ (Tess #161 ข้อ 5)', async ({ page }) => {
+  await open(page, [rec({ date: day(27), note: 'แม่พิมพ์บิ่น', noteBy: 'ผู้กรอก ก' }), rec()]);
+  await openDlg(page);
+  await expect(page.locator('#ndCarry'), 'ฉาก: เปิดตอนมีแต่เหตุผลยกมา').toBeVisible();
+  await otherDevice(page, { note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ข', fixNote: 'เปลี่ยนใบมีด', fixBy: 'หัวหน้า ค' });
+  await expect(page.locator('#ndNote')).toHaveValue('เครื่องเสีย');
+  await page.fill('#ndNote', '');
+  await expect(page.locator('#ndNoteMsg')).toHaveText('ล้างเหตุผลของวันนี้ · ↩ “แม่พิมพ์บิ่น” จาก 27/08 จะกลับมาแสดง · วิธีแก้ของวันนี้ยังอยู่');
+  await expect(page.locator('#ndNoteMsg')).toHaveClass(/warn/);
+  await page.fill('#ndFix', '');
+  await expect(page.locator('#ndFixMsg')).toHaveText('ล้างวิธีแก้ของวันนี้ · เหตุผลไม่เปลี่ยน');
 });
 
 // ── บรรทัดส้มตอนล้าง (ข้อ 36) · ตัวนับ · วางยาวเกิน ─────────────────────────────────────────
@@ -275,13 +316,36 @@ test('จอ 819 × 530: ประวัติ 8 วัน + แถบเตื�
     const s = document.getElementById('ndSave').getBoundingClientRect(), l = document.getElementById('ndList');
     const box = document.querySelector('.note-dlg');
     return { saveBottom: s.bottom, saveTop: s.top, listScrolls: l.scrollHeight > l.clientHeight + 4, listH: l.clientHeight,
-      boxScrolled: box.scrollHeight > box.clientHeight + 1, bodyScrolled: (b => b.scrollHeight > b.clientHeight + 1)(document.querySelector('.nd-body')) };
+      boxScrolled: box.scrollHeight > box.clientHeight + 1, bodyScrolled: (b => b.scrollHeight > b.clientHeight + 1)(document.querySelector('.nd-body')),
+      histH: document.querySelector('.nd-hist').getBoundingClientRect().height };
   });
   expect(g.saveBottom, 'ปุ่มบันทึกอยู่ในจอ').toBeLessThanOrEqual(530);
   expect(g.listScrolls, 'รายการเลื่อนในตัว ไม่ดันหน้าต่างล้นจอ').toBe(true);
   expect(g.boxScrolled, 'ตัวกล่องไม่ต้องเลื่อน (ทางสำรองยังไม่ถูกใช้)').toBe(false);
   expect(g.listH, 'ยังเห็นรายการอย่างน้อยหนึ่งบรรทัดครึ่ง').toBeGreaterThanOrEqual(50);
-  expect(g.bodyScrolled, 'ส่วนบน (ช่องกรอก + แถบ) ไม่หด — ประวัติเป็นส่วนเดียวที่หด').toBe(false);
+  // ส่วนบนหดได้เฉพาะเมื่อประวัติหดจนถึงขั้นต่ำ 84px แล้ว (Tess #161 ข้อ 6) · จอผู้เขียนยังไม่ถึง = ส่วนบนไม่หดเลย
+  // (ภาพหน้าต่างที่ 819×614 กับ 819×530 ตรงกับก่อนแก้ทุกพิกเซล) · ฟอนต์ไทยของเครื่องอื่นสูงกว่าได้ จึงเขียนเป็นกฎ ไม่ใช่ false ตายตัว
+  expect(!g.bodyScrolled || g.histH <= 84.5, 'ส่วนบน (ช่องกรอก + แถบ) ไม่หด ตราบที่ประวัติยังหดได้').toBe(true);
+});
+
+test('จอเตี้ยมาก 819 × 360 + สองแถบ + ส่วนวิธีแก้ — ปุ่มบันทึกยังอยู่ในกล่อง ส่วนบนเลื่อนในตัวแทน (Tess #161 ข้อ 6)', async ({ page }) => {
+  await page.setViewportSize({ width: 819, height: 360 });
+  await open(page, [20, 21, 22, 23].map(d => rec({ date: day(d), note: 'เหตุผลวันที่ ' + d, noteBy: 'ผู้กรอก ก' })).concat(rec({ qty: 300 })));
+  await openDlg(page);
+  await otherDevice(page, { fixNote: 'เครื่องอื่นลงวิธีแก้ยาว ๆ ให้แถบตัดสองบรรทัดบนจอแคบของหน้างาน', fixBy: 'หัวหน้า ข' });
+  await expect(page.locator('#ndConflict')).toBeVisible();
+  await expect(page.locator('#ndFixSec')).toBeVisible();
+  const g = await page.evaluate(() => {
+    const r = id => document.getElementById(id).getBoundingClientRect(), box = document.querySelector('.note-dlg').getBoundingClientRect();
+    const b = document.querySelector('.nd-body');
+    return { saveBottom: r('ndSave').bottom, boxBottom: box.bottom, listTop: r('ndList').top, listBottom: r('ndList').bottom,
+      bodyScrolls: b.scrollHeight > b.clientHeight + 1 };
+  });
+  expect(g.saveBottom, 'ปุ่มบันทึกอยู่ในกล่อง').toBeLessThanOrEqual(g.boxBottom + 0.5);
+  expect(g.saveBottom, 'ปุ่มบันทึกอยู่ในจอ').toBeLessThanOrEqual(360);
+  expect(g.listBottom - g.listTop, 'รายการประวัติยังเห็นอยู่ ไม่ถูกดันออกนอกกล่อง').toBeGreaterThan(40);
+  expect(g.listBottom, 'รายการอยู่ในกล่อง').toBeLessThanOrEqual(g.boxBottom + 0.5);
+  expect(g.bodyScrolls, 'ที่หายไปคือส่วนบน ซึ่งเลื่อนในตัวได้').toBe(true);
 });
 
 // ── ข้อสังเกตของ Tess บนใบ 2 (เจ้าของสั่งรวมในใบนี้) ───────────────────────────────────────
@@ -303,6 +367,28 @@ test('(ก) เหตุผลยกมา เผลอพิมพ์ชื่�
   await page.click('#ndSave');
   await expect(dlg(page)).toBeHidden();
   expect((await recOf(page)).fixNote).toBe('ส่งแม่พิมพ์ซ่อม');
+});
+
+test('(ก) ต่อ — ทำตามคำเตือนด้วยการพิมพ์ข้อความแทนลบชื่อ: คำเตือนและกรอบแดงที่ช่องชื่อต้องหาย (Tess #161 ข้อ 3)', async ({ page }) => {
+  await open(page, [rec({ date: day(27), note: 'แม่พิมพ์บิ่น', noteBy: 'ผู้กรอก ก' }), rec({ orderId: OID2, note: 'รองาน', noteBy: 'ผู้กรอก ก' })]);
+  await openDlg(page);
+  await page.fill('#ndNoteBy', 'หัวหน้า ข');
+  await page.click('#ndSave');
+  await expect(page.locator('#ndNoteMsg')).toHaveText('ใส่ชื่อผู้กรอกไว้ แต่ไม่ได้พิมพ์เหตุผล — ถ้าไม่ได้จะเปลี่ยนเหตุผล ให้ลบชื่อออก');
+  await page.click('#ndNote');
+  await page.keyboard.type('เครื่องเสีย');
+  await expect(page.locator('#ndNoteMsg')).toBeHidden();
+  await expect(page.locator('#ndNoteBy')).not.toHaveClass(/bad/);
+  await page.click('#ndClose');
+
+  await openDlg(page, OID2);
+  await page.fill('#ndFixBy', 'หัวหน้า ข');
+  await page.click('#ndSave');
+  await expect(page.locator('#ndFixMsg')).toHaveText('ใส่ชื่อผู้ลงวิธีแก้ไว้ แต่ไม่ได้พิมพ์วิธีแก้ — ถ้าไม่ได้จะลงวิธีแก้ ให้ลบชื่อออก');
+  await page.click('#ndFix');
+  await page.keyboard.type('เปลี่ยนใบมีด');
+  await expect(page.locator('#ndFixMsg')).toBeHidden();
+  await expect(page.locator('#ndFixBy')).not.toHaveClass(/bad/);
 });
 
 test('(ข) ขาดชื่อ — คำเตือนอยู่ใต้ช่องชื่อที่ขึ้นกรอบแดง ไม่ใช่ใต้ช่องข้อความ (ทั้งสองส่วน)', async ({ page }) => {

@@ -951,6 +951,28 @@ test('คนเลื่อนแถวที่โฟกัสออกไป�
   expect(await scrolls(page), 'จอต้องไม่เด้งกลับไปหาแถวที่โฟกัส').toEqual(before);
 });
 
+test('เลื่อนแถวที่โฟกัสออกไปเอง แล้วกดลูกศรจนถูกปฏิเสธ — ต้องเลื่อนมาให้เห็นข้อความใต้ช่อง (คู่กับข้อบน)', async ({ page }) => {
+  /* Tess #161 ข้อ 1: ด่าน "ก่อนวาดเห็นอยู่ไหม" ของข้อบนกันแค่การวาดที่ไม่ได้เกิดจากแถวนี้ (รอบซิงค์)
+   * วาดใหม่เพราะคนกดที่แถวนี้เอง (บันทึกไม่ได้ ค่าดีดกลับ) ต้องเลื่อนตามเสมอ ไม่งั้นข้อความตกนอกจอเงียบ ๆ */
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const orders = manyOrders(60);
+  const target = orders[5].id;
+  await open(page, [rec({ orderId: target, voided: true })], orders);
+  await boxOf(page, target).focus();
+  // ทั้งหน้ากลับไปบนสุด (focus() ของ Playwright เลื่อนหน้าตามช่องไปแล้ว) เหลือแค่กรอบตารางที่คนเลื่อนลงเอง
+  await page.evaluate(() => { scrollTo(0, 0); document.querySelector('#entryTable').closest('.table-wrap').scrollTop = 1500; });
+  expect(await inView(boxOf(page, target)), 'ฉาก: แถวที่โฟกัสต้องอยู่นอกจอแล้ว').toBe(false);
+
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(250);
+  const msg = page.locator(`#entryTable tr:has(select.row-note[data-order="${target}"]) .note-msg`);
+  await expect(msg).toHaveText(VOIDED_MSG);
+  await expect(boxOf(page, target), 'ค่าดีดกลับเป็นค่าที่บันทึกไว้').toHaveValue('');
+  expect(await msg.evaluate(m => { const r = m.getBoundingClientRect(), w = m.closest('.table-wrap').getBoundingClientRect();
+    return r.top >= w.top && r.bottom <= Math.min(w.bottom, innerHeight) + 1; }), 'ข้อความต้องอยู่ในกรอบทั้งข้อความ').toBe(true);
+  expect(await inView(boxOf(page, target)), 'ช่องต้องเห็นด้วย').toBe(true);
+});
+
 test('ข้อความ "ถูกยกเลิกไว้" ต้องหาย เมื่อไม่มี record ของแถวนั้นเหลืออยู่เลย', async ({ page }) => {
   /* ผลตรวจ codex: ลบข้อมูลทั้งหมดแล้วนำเข้าใบเดิมวันเดียวกัน — ไม่มี record ที่ยกเลิกแล้ว ข้อความต้องไม่ค้าง */
   await open(page, [rec({ voided: true })]);

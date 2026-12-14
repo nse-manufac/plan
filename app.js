@@ -2479,7 +2479,7 @@ function renderImportHistory(){
  *    เจ้าของสั่งแยกกลับเมื่อ 12 ก.ย. 2026 พร้อมเพิ่มคอลัมน์ Aging และให้ตารางเต็มกรอบ
  *
  * ⚠️ คงเหลือครอบที่ 0 แต่ "สะสม" ไม่ครอบ · ใบที่คีย์เกินต้องเห็นสะสมมากกว่ายอดแผนได้ ซึ่งเป็นความจริง */
-function renderEntryTable(){
+function renderEntryTable(byRow){
   const dateEl = document.getElementById('entryDate');
   const date = dateEl.value || todayISO();
   const search = document.getElementById('entrySearch').value.trim().toLowerCase();
@@ -2661,8 +2661,8 @@ function renderEntryTable(){
        *    ไม่งั้นลูกศรถัดไปบันทึกลงใบที่คนมองไม่เห็น (ผลตรวจ codex) · ยังอยู่ในกรอบ = ห้ามเลื่อน
        *    ขอบล่างรวมข้อความเตือนใต้ช่องด้วย · ขอบบน: กรอบตารางเลื่อน → ใต้ `th` (sticky อยู่ที่ th ไม่ใช่ thead)
        *    ทั้งหน้าเลื่อน → ใต้แถบแท็บ (th ติดอยู่กับกรอบ ไม่ได้บังแถวบนจอ · ผู้ตรวจ #151) */
-      const g = noteGap(el);   // 🚨 เลื่อนเฉพาะเมื่อก่อนวาดช่องอยู่ในจอ — เลื่อนออกไปอ่านที่อื่นเองต้องไม่ถูกดึงกลับ (Tess #151)
-      if(g.d && seen) g.sc.scrollBy(0, g.d);
+      const g = noteGap(el);   // 🚨 วาดเพราะคนกดที่แถวนี้เอง (`byRow` · ถูกปฏิเสธ ข้อความอยู่ใต้ช่อง) → เลื่อนเสมอ (Tess #161)
+      if(g.d && (seen || byRow === keepNote)) g.sc.scrollBy(0, g.d);   // นอกนั้น (รอบซิงค์) เลื่อนเฉพาะเมื่อก่อนวาดเห็นอยู่ (Tess #151)
     }
   }
 
@@ -2716,7 +2716,7 @@ function renderEntryTable(){
       renderSyncBadge();
       /* ถูกปฏิเสธต้องวาดใหม่เสมอ — ดีดช่องกลับเป็นค่าที่บันทึกไว้ และขึ้นข้อความใต้ช่อง
        * ⚠️ ไม่ต้องคืนโฟกัสเองแล้ว `renderEntryTable()` คืนให้ช่องเหตุผลเอง (ดูที่นั่น) */
-      if(!res.ok || res.redraw || hadMsg) renderEntryTable();
+      if(!res.ok || res.redraw || hadMsg) renderEntryTable(oid);   // ส่งใบนี้ = วาดเพราะคนกดที่แถวนี้ ต้องเลื่อนตาม
     });
   });
   noteDlgSync();   // หน้าต่างที่เปิดอยู่: เทียบค่าที่เพิ่งซิงค์มากับตอนเปิด (ใบ 3 · ข้อ 10 61)
@@ -3083,17 +3083,16 @@ function openNoteDlg(oid, proc = currentProcess, date = ndEl('entryDate').value 
   // ประวัติ (ใบ 3) แถวเทาท้ายรายการ = คำปิดเก่า · 🚨 ที่เดียวในหน้าต่างที่ใช้ innerHTML ค่าจากผู้ใช้ทุกตัวผ่าน escapeHtml (G3 · มีเทส)
   const h = noteHistoryOf(oid, proc, date), hl = (k, t, b, cls = '', pre = '') => t ? `<div class="nd-hl${cls}"><span>${k}</span>`
     + `<span>${pre}${escapeHtml(t)}</span><span class="by${b ? '' : ' none'}">${b ? escapeHtml(b) : 'ไม่ได้ลงชื่อไว้'}</span></div>` : '';
-  ndEl('ndList').innerHTML = (h.days.map(d=>`<li><span>${ndDm(d.date)}</span><div>${hl('เหตุผล', d.note, d.noteBy, '',
+  ndEl('ndList').innerHTML = (h.days.map(d=>`<li><span>${escapeHtml(ndDm(d.date))}</span><div>${hl('เหตุผล', d.note, d.noteBy, '',
     carry && d.date === carry.date ? '↩ ' : '')}${hl('วิธีแก้', d.fixNote, d.fixBy, ' fix')}</div></li>`).join('')
-    + (h.clearedDate && h.clearedDate < date ? `<li><span>${ndDm(h.clearedDate)}</span><div class="nd-hl"><span>ปิดแล้ว</span>`
+    + (h.clearedDate && h.clearedDate < date ? `<li><span>${escapeHtml(ndDm(h.clearedDate))}</span><div class="nd-hl"><span>ปิดแล้ว</span>`
     + '<span class="none">ข้อมูลเก่า — ก่อนหน้านี้ไม่แสดง</span></div></li>' : '')) || '<li class="none">ยังไม่มีวันก่อนหน้า</li>';
   ndEl('ndList').scrollTop = 0; ndEl('ndHistN').textContent = h.days.length ? h.days.length+' วัน' : '';
   ndEl('ndAfter').hidden = !h.after; ndEl('ndAfter').textContent = `หลังวันที่ ${ndDm(date)} มีบันทึกอีก ${h.after} วัน — เปลี่ยนวันที่ที่หน้าคีย์ยอดถ้าจะดู`;
   const foot = ro ? '' : `บันทึกแล้วเขียนทับของวันที่ ${ndDm(date)}`, i = lastRenderedOrderIds.indexOf(oid);
   ndSetFoot(foot);
-  noteDlgAt = {oid, proc, date, fixSec, foot, ro, init: ndVals(), escArmed: false, after: i > -1 ? lastRenderedOrderIds.slice(i+1) : [],
-    seen: !!noteInputOf(oid) && noteGap(noteInputOf(oid)).seen, clr: own ? 'ล้างเหตุผลของวันนี้ · ' + (prev ? `↩ “${prev.note.trim()}” จาก ${ndDm(prev.date)} จะกลับมาแสดง` : 'แถวนี้จะไม่มีเหตุผล')
-      + (s('fixNote') ? ' · วิธีแก้ของวันนี้ยังอยู่' : '') : ''};
+  noteDlgAt = {oid, proc, date, fixSec, foot, ro, prev, init: ndVals(), escArmed: false, after: i > -1 ? lastRenderedOrderIds.slice(i+1) : [],
+    seen: !!noteInputOf(oid) && noteGap(noteInputOf(oid)).seen};
   noteDlgAt.snap = ndSnap(noteDlgAt);
   ndEl('noteDlg').classList.add('show');
   document.querySelector('main').inert = true;   // กันคลิกและ Tab หลุดเข้าตารางข้างหลัง
@@ -3125,6 +3124,8 @@ function ndLock(bar, move){
   if(move || document.activeElement === sv) ndEl('ndClose').focus({preventScroll:true});
   ndEl(bar).hidden = false; sv.disabled = true; ndSetFoot(noteDlgAt.foot = 'ยังไม่ได้บันทึก', true);
 }
+const ndClr = at => 'ล้างเหตุผลของวันนี้ · ' + (at.prev ? `↩ “${at.prev.note.trim()}” จาก ${ndDm(at.prev.date)} จะกลับมาแสดง` : 'แถวนี้จะไม่มีเหตุผล')
+  + (at.snap.fixNote ? ' · วิธีแก้ของวันนี้ยังอยู่' : '');   // บรรทัดส้มตอนล้าง — คิดจากค่าที่บันทึกอยู่ตอนนี้ (`snap` รอบซิงค์เลื่อนให้) ไม่ใช่ตอนเปิด (Tess #161)
 const ndSnap = at => { const r = state.records.find(x=>x.orderId===at.oid && x.process===at.proc && x.date===at.date) || {},
   t = v => String(v==null?'':v).trim(); return {note: t(r.note), noteBy: t(r.noteBy), fixNote: t(r.fixNote), fixBy: t(r.fixBy), voided: !!r.voided}; };
 /** ชนกันระหว่างเครื่อง (ข้อ 10 61) — เรียกท้าย `renderEntryTable()` · เทียบ **ค่าฟิลด์** กับ `snap` ไม่ใช่ `updatedAt` (ขยับทุกครั้งที่คีย์ยอด = เตือนหลอก)
@@ -3143,6 +3144,7 @@ function noteDlgSync(){
   });
   cf.textContent = said.join(' · ') + (kept.length ? ' — ที่คุณพิมพ์ยังอยู่ กด “บันทึกทับ” ถ้าจะใช้ของคุณแทน' : '');   // textContent (G3)
   cf.hidden = !said.length; if(kept.length) ndEl('ndSave').textContent = 'บันทึกทับ';
+  at.fixSec = at.fixSec || !!(now.note || now.fixNote); ndEl('ndFixSec').hidden = !at.fixSec;   // กฎเดียวกับตอนเปิด · เปิดเพิ่มได้ ไม่ซ่อนของที่อาจพิมพ์ค้าง (Tess #161)
 }
 function closeNoteDlg(){   // ถอด inert ก่อนคืนโฟกัส — ของใน inert รับโฟกัสไม่ได้
   const at = noteDlgAt;
@@ -3174,6 +3176,7 @@ function saveNoteDlg(){
     nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || res.f || 'ndNote';
   if(f === 'ndVoided' || f === 'ndOld') return ndLock(f, true);
   ndMsg(f, noteMsgText(res, one(v.note), f.startsWith('ndFix'))); ndEl(f).classList.add('bad'); ndEl(f).focus();
+  at.blank = res.why === 'noText' ? f.slice(0, -2) : '';   // noText ชี้ช่องชื่อ แต่แก้ได้ด้วยการพิมพ์ข้อความ (ดูตัวจับ input)
   ndSetFoot('ยังไม่ได้บันทึก', true);
 }
 ndEl('noteDlg').addEventListener('keydown', e=>{
@@ -3199,7 +3202,8 @@ ndEl('noteDlg').addEventListener('input', e=>{
   if(at && at.escArmed){ at.escArmed = false; ndSetFoot(at.foot, ndEl('ndSave').disabled); }   // พิมพ์ต่อ = นับ Esc ใหม่ · ปุ่มล็อก = คำตอนล็อก (Tess ค)
   if(at && (id === 'ndNote' || id === 'ndFix')){   // ตัวนับ · บรรทัดส้มเมื่อลบของที่บันทึกไว้จนว่าง (ข้อ 36) — ล้างได้ ไม่ต้องใส่ชื่อ
     const k = id === 'ndNote' ? 'note' : 'fixNote', m = ndEl(id+'Msg');
-    const hint = e.target.value.trim() || !at.init[k] ? '' : k === 'note' ? at.clr : 'ล้างวิธีแก้ของวันนี้ · เหตุผลไม่เปลี่ยน';
+    if(at.blank === id){ at.blank = ''; ndEl(id+'By').classList.remove('bad'); m.hidden = true; }   // พิมพ์ข้อความตามคำเตือน noText → ล้างคำเตือนที่ช่องชื่อ (Tess #161)
+    const hint = e.target.value.trim() || !at.snap[k] ? '' : k === 'note' ? ndClr(at) : 'ล้างวิธีแก้ของวันนี้ · เหตุผลไม่เปลี่ยน';
     ndCount(id); if(hint || m.classList.contains('warn')) ndMsg(id, hint, true);
   }
 });
