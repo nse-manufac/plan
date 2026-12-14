@@ -171,8 +171,8 @@ const NAME_MAX = 40;
  * ⚠️ inspection กับ shipping ต้องอยู่ท้ายสุดเสมอ และห้ามเปลี่ยน id
  *    หน้า FG (inspection − shipping) ใบส่งของ แผงเทียบ Call In สถานะส่งครบ ผูกกับสอง id นี้ตรง ๆ
  *
- * ⚠️ สีของแต่ละขั้นเก็บที่นี่ที่เดียว แต่ถูกอ่านสี่ที่ — แท่งกราฟ · คำอธิบายสีเหนือกราฟ ·
- *    สีเหลี่ยมหน้าแถวของคำอธิบายสี · การ์ดของมุมมองแยกรายขั้น
+ * ⚠️ สีของแต่ละขั้นเก็บที่นี่ที่เดียว แต่ถูกอ่านห้าที่ — แท่งกราฟ · คำอธิบายสีเหนือกราฟ ·
+ *    สีเหลี่ยมหน้าแถวของคำอธิบายสี · การ์ดของมุมมองแยกรายขั้น · หัวการ์ด/หัววันที่ของแท็บสถานะการผลิตรายขั้น (srColor)
  *    เดิมสีถูกเขียนไว้สองที่ แก้ที่เดียวแล้วอีกที่ค้างไว้ = คำอธิบายชี้ผิดแท่ง โดยไม่มีอะไรฟ้อง */
 const DEFAULT_PROCESSES = [
   {id:'winding',    label:'Winding/Trimming',  short:'Winding',    icon:'🌀', color:'#2a78d6', defaultOffset:10,   offsetInputId:'offW'},
@@ -3699,11 +3699,18 @@ function srTimeline(row, today){
   return out;
 }
 
-/* ใบ 2: วาดหน้าและการ์ด — ยังไม่มีสี (ใบ 3) ยังไม่มีปุ่มแท็บ (ใบ 4) · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
+/* วาดหน้าและการ์ด — ใบ 2 โครง · ใบ 3 สี บับเบิล ความเร็ว · ยังไม่มีปุ่มแท็บจนใบ 4 · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
  * (เจ้าของไม่รับปุ่มที่กดแล้วไม่มีอะไรเกิด) · ทุกค่าจากข้อมูลผ่าน escapeHtml (G3) */
 /** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
 let srProc = null, srStatus = 'doing';
 const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เริ่ม'], ['done','ครบแล้ว'], ['all','ทั้งหมด']];
+/** srMemo = html ล่าสุดของแต่ละการ์ด (element → html)
+ * srLast = ผลการวาดล่าสุด · ตอนนี้เขียนอย่างเดียว ยังไม่มีใครอ่าน — เก็บไว้รอใบ 5ค (แก้การ์ดเดียว) อย่าลบ */
+const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '';
+/** ตรวจ `#rrggbb` เอง — validProcessList() ไม่ตรวจช่อง color และ escapeHtml ไม่กัน `;` `url(...)` (CLAUDE.md สีขั้น G3) */
+function srColor(p){ const c = String((PROCESS_BY_ID[p] || {}).color || ''); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#6b7280'; }
+/** ผสมขาว (Mira 16.3) → `rgb(r,g,b)` จากตัวเลขล้วน · คิดใน JS ไม่ใช้ color-mix() (Chrome 111+ · เครื่องเก่าได้หัวขาวเงียบ ๆ) */
+function srTint(hex, pct){ return 'rgb(' + [1, 3, 5].map(i=> Math.round(255 + (parseInt(hex.slice(i, i + 2), 16) - 255) * pct / 100)) + ')'; }
 
 function renderStatusReport(){
   /* ขั้นที่ดูอยู่ถูกซ่อนจากเครื่องอื่น → ตกกลับขั้นแรกของสายหลัก (A3) · 🚨 ห้ามถอดแม้เทสไม่แดง —
@@ -3712,54 +3719,96 @@ function renderStatusReport(){
   if(!PROCESSES.includes(srProc)) srProc = MAIN_PROCESSES[0];
   const today = todayISO(), all = srRows(srProc), P = PROCESS_BY_ID[srProc], n = {doing:0, none:0, done:0, all:all.length};
   all.forEach(r=>{ n[r.st]++; });
-  // แถบถูกวาดใหม่ทั้งแถบ → คืนโฟกัสปุ่มเดิมโดยหาจาก dataset (ไม่ต่อค่าลง selector · G3) และไม่เลื่อนจอ
+  // สีขั้นลงเป็นตัวแปร CSS บนแท็บ ไม่อยู่ในสตริงการ์ด (G3) — srMemo จึงไม่พลาดเพราะสี
+  const view = document.getElementById('view-status'), c = srColor(srProc);
+  if(c !== srTone){ srTone = c; view.style.setProperty('--sr-card', srTint(c, 20)); view.style.setProperty('--sr-day', srTint(c, 24)); }
   const pb = document.getElementById('srProcBtns'), sb = document.getElementById('srStatus'), a = document.activeElement;
-  const back = pb.contains(a) ? ['proc', a.dataset.proc, pb] : sb.contains(a) ? ['st', a.dataset.st, sb] : null;
-  pb.innerHTML = PROCESSES.map(p=> `<button type="button" class="btn${p===srProc?' primary':''}" data-proc="${escapeHtml(p)}" aria-pressed="${p===srProc}">`
+  const ph = PROCESSES.map(p=> `<button type="button" class="btn${p===srProc?' primary':''}" data-proc="${escapeHtml(p)}" aria-pressed="${p===srProc}">`
     + `${escapeHtml(PROCESS_BY_ID[p].icon + ' ' + PROCESS_BY_ID[p].label)}</button>`).join('');
-  sb.innerHTML = SR_ST.map(([k,t])=> `<button type="button" class="btn${k===srStatus?' primary':''}" data-st="${k}" aria-pressed="${k===srStatus}">`
+  const sh = SR_ST.map(([k,t])=> `<button type="button" class="btn${k===srStatus?' primary':''}" data-st="${k}" aria-pressed="${k===srStatus}">`
     + `${t} <span class="sr-cnt">${numFmt(n[k])}</span></button>`).join('');
-  if(back){ const b = [...back[2].querySelectorAll('button')].find(x=> x.dataset[back[0]] === back[1]); if(b) b.focus({preventScroll:true}); }
+  // แถบเท่ารอบก่อนไม่เขียน — รอบซิงค์ปกติโฟกัสจึงไม่หลุดเลย
+  if(ph + sh !== srBars){
+    const back = pb.contains(a) ? ['proc', a.dataset.proc, pb] : sb.contains(a) ? ['st', a.dataset.st, sb] : null;
+    srBars = ph + sh; pb.innerHTML = ph; sb.innerHTML = sh;
+    // คืนโฟกัสปุ่มเดิมจาก dataset (G3) · หาไม่เจอ (ขั้นเพิ่งถูกซ่อน) ถอยไปปุ่มแรกแบบ fgRefocus() ไม่งั้นตก BODY (G2)
+    if(back){ const bs = [...back[2].querySelectorAll('button')], b = bs.find(x=> x.dataset[back[0]] === back[1]) || bs[0]; if(b) b.focus({preventScroll:true}); }
+  }
   const rows = srStatus === 'all' ? all : all.filter(r=> r.st === srStatus), L = P.label;
-  document.getElementById('srList').innerHTML = rows.length ? rows.map(r=> srCardHtml(r, P, today, true)).join('')
-    : `<div class="sr-empty">${escapeHtml({doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว',
-      done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ', all:'ไม่มีใบที่ตรงกับตัวกรอง'}[srStatus])}</div>`;
+  srLast = {byId: new Map(rows.map(r=> [String(r.o.id), r])), P, today};
+  srPaint(document.getElementById('srList'), rows.length ? rows.map(r=> ({key: 'o:' + r.o.id, html: srCardHtml(r, P, today, true)}))
+    : [{key: '', html: `<div class="sr-empty">${escapeHtml({doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว',
+      done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ', all:'ไม่มีใบที่ตรงกับตัวกรอง'}[srStatus])}</div>`}]);
+}
+
+/** แก้รายการ "ในที่" ทีละการ์ด แบบ wtLdRowsDraw (3-grant §5.2) — html เท่าเดิมไม่แตะ element จึงไม่เด้ง · จับคู่ด้วย dataset (G3)
+ *  🚫 ห้ามถอยไปเขียน innerHTML ทั้งก้อน · ห้าม content-visibility (§5.2 ข้อ 5) */
+function srPaint(box, items){
+  const want = new Set(items.map(x=> x.key)), have = new Map(), tpl = document.createElement('template');
+  for(const el of [...box.children]){ const k = el.dataset.srKey; if(k == null || !want.has(k) || have.has(k)) el.remove(); else have.set(k, el); }
+  let next = box.firstElementChild;
+  for(const x of items){
+    let el = have.get(x.key);
+    if(!el || srMemo.get(el) !== x.html){
+      tpl.innerHTML = x.html; const fresh = tpl.content.firstElementChild;
+      fresh.dataset.srKey = x.key; srMemo.set(fresh, x.html);
+      if(el){ if(next === el) next = fresh; el.replaceWith(fresh); }
+      el = fresh;
+    }
+    if(el === next) next = el.nextElementSibling; else box.insertBefore(el, next);
+  }
 }
 
 /** การ์ดหนึ่งใบ · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4 ส่งค่าจริง) */
 function srCardHtml(row, P, today, showSub){
-  const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim();
+  const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim(), dash = '<b class="sr-none">—</b>';
   // คงเหลือคิดตอนวาด (srRows ไม่คืน) · ห้ามครอบที่ 0 — ยอดเกินต้องเห็นเป็นตัวเลข (หลักเดียวกับ fgRows)
   const left = row.oq == null ? null : row.oq - row.tot;
   // บรรทัดตัวตน (ข้อ 22–23): ป้ายแค่ PO: กับ P/N: · Sub-Name กับสัปดาห์เป็นค่าอย่างเดียว · ทั้งแถวตัวหนา
-  const ids = [['PO: ', o.poNo], ['P/N: ', o.pn]].concat(showSub ? [['', o.subName]] : [], [['', o.week]]);
+  const ids = [['PO: ', o.poNo], ['P/N: ', o.pn]].concat(showSub ? [['', o.subName]] : [], [['', o.week]])
+    .map(([l,v])=> [l, String(v == null ? '' : v)]).filter(([l,v])=> l || v.trim());   // ค่าว่างไม่วาด span (ช่องเปล่า 48 px · Tess #157)
   /* วันที่ผิดต่อท้ายสุด · ห้ามส่งเข้า srDay — srDay('abc') คืน "จ. -" ดูเป็นวันจริงที่อ่านไม่ออก (Tess 3) */
   const boxes = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))).map(it=> srBoxHtml(it, row, run, today)).join('');
   return `<article class="sr-c"><div class="sr-top"><div class="sr-id">`
-    + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(String(v == null ? '' : v))}</span>`).join('') + `</div>`
-    + `<div class="sr-nums"><div class="sr-k"><small>ยอดสั่ง</small>${row.oq == null ? `<b title="${escapeHtml(raw
+    + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(v)}</span>`).join('') + `</div>`
+    + `<div class="sr-nums"><div class="sr-k"><small>ยอดสั่ง</small>${row.oq == null ? `<b class="sr-none" title="${escapeHtml(raw
       ? `ยอดสั่งในข้อมูลคือ "${raw}" อ่านเป็นตัวเลขไม่ได้` : 'ไม่มียอดสั่งในข้อมูล')}">—</b>` : `<b>${numFmt(row.oq)}</b>`}</div>`
     // ติดลบโชว์เลขจริง (Tess 4) — ไม่ใช่ "—" ซึ่งแปลว่าไม่มีรายการ
-    + `<div class="sr-k"><small>ยอดรวม ${escapeHtml(P.label)}</small><b>${row.has ? numFmt(row.tot) : '—'}</b>`
-    + `${row.badN ? `<small class="sr-x">ไม่รวม ${numFmt(row.badN)} วัน</small>` : ''}</div>`
-    + `<div class="sr-k"><small>คงเหลือ</small><b>${left == null ? '—' : left < 0 ? 'เกิน ' + numFmt(-left) : numFmt(left)}</b></div></div></div>`
+    + `<div class="sr-k"><small>ยอดรวม ${escapeHtml(P.label)}</small>${row.has ? `<b>${numFmt(row.tot)}</b>` : dash}`
+    + `${row.badN ? `<small class="sr-x">ไม่รวม ${numFmt(row.badN)} รายการ</small>` : ''}</div>`
+    + `<div class="sr-k"><small>คงเหลือ</small>${left == null ? dash : left < 0 ? `<b class="sr-over">เกิน ${numFmt(-left)}</b>`
+      : `<b${left === 0 ? ' class="sr-ok"' : ''}>${numFmt(left)}</b>`}</div></div></div>`
     + `<div class="sr-body">${boxes ? `<div class="sr-days">${boxes}</div>` : 'ยังไม่มีการคีย์ยอดของขั้นนี้'}</div></article>`;
 }
 
-/** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · `run.sum` สะสมยอดที่อ่านได้ให้ใบ 3 ตัดสินแดง */
+/** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · "วันนี้" ซ้อนได้ทุกแบบ
+ * `run.sum` สะสมเฉพาะยอดที่อ่านเป็นตัวเลขได้ ไม่ใช่ 0 และวันที่ถูก · ใบที่ยอดสั่งว่างหรืออ่านไม่ได้ (`row.oq == null`) ไม่สะสมเลย
+ * เพราะ `+=` อยู่หลัง `&&` (short-circuit) · ใช้ตัดสินหัวแดง "เกินยอดสั่ง" อย่างเดียว ไม่ใช่ยอดรวมบนการ์ด */
 function srBoxHtml(it, row, run, today){
-  const r = it.r, q = r ? Number(r.qty) : NaN;
-  let cls = it.d ? '' : ' bad', body;
-  if(!r){ cls = ' gap'; body = '<small class="sr-t">ไม่มียอด</small>'; }
-  else if(!Number.isFinite(q)){ cls = ' bad'; body = `<b class="sr-q">${escapeHtml(String(r.qty))}</b><small class="sr-t">อ่านเป็นตัวเลขไม่ได้<br>ไม่นับในยอดรวม</small>`; }
-  else if(q === 0){
+  const r = it.r, q = r ? Number(r.qty) : NaN, d = it.d || String(r.date == null ? '' : r.date);
+  const note = r ? String(r.note == null ? '' : r.note).trim() : '', head = it.d ? srDay(it.d).head : 'วันที่ผิด';
+  const who = note === SOURCE_DELIVERY ? SOURCE_DELIVERY : note === SOURCE_SHIP_IMPORT ? 'นำเข้าจากไฟล์ใบส่งงาน (ยอดเก่า)'
+    : 'เครื่องที่คีย์ ' + (r && r.deviceName ? r.deviceName : '—');
+  let cls = it.d ? '' : ' bad', body, tip = it.d ? srDay(it.d).full : `วันที่ผิด "${d}"`;
+  if(!r){ cls = ' gap'; body = '<small class="sr-t">ไม่มียอด</small>'; tip += ' · ไม่มีรายการของขั้นนี้'; }
+  else if(!Number.isFinite(q)){
+    cls = ' bad'; body = `<b class="sr-q">${escapeHtml(String(r.qty))}</b><small class="sr-t">อ่านเป็นตัวเลขไม่ได้<br>ไม่นับในยอดรวม</small>`;
+    tip += ` · ค่าที่คีย์ "${r.qty}" อ่านเป็นตัวเลขไม่ได้ · ${who}`;
+  } else if(q === 0){
     // เหตุผลของ Shipping คือที่มาของยอด ไม่ใช่เหตุผล — ไม่โชว์สองคำที่จองไว้ (3-grant §2)
-    const t = String(r.note == null ? '' : r.note).trim(), why = t === SOURCE_DELIVERY || t === SOURCE_SHIP_IMPORT ? '' : t;
+    const why = note === SOURCE_DELIVERY || note === SOURCE_SHIP_IMPORT ? '' : note;
     if(it.d) cls = ' zero';
     body = `<b class="sr-q">0</b>${why ? `<small class="sr-t">${escapeHtml(why)}</small>` : ''}`;
-  } else { if(it.d) run.sum += q; body = `<b class="sr-q">${numFmt(q)}</b>`; }
-  const d = it.d || r.date, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(String(d))}</small>`;
-  return `<div class="sr-d${cls}" data-d="${escapeHtml(String(d))}"><span class="sr-h">${it.d ? escapeHtml(srDay(it.d).head) : 'วันที่ผิด'}</span>${raw}${body}</div>`;
+    tip += ` · คีย์ไว้ว่าผลิต 0${why ? ' · เหตุผล ' + why : ''} · ${who}`;
+  } else {
+    const over = !!it.d && row.oq != null && (run.sum += q) > row.oq;   // ทุกกล่องหลังจุดที่สะสมเกินแดง · วันที่ผิดไม่ร่วมสะสม
+    if(over) cls = ' over';
+    body = `<b class="sr-q">${numFmt(q)}</b>${over ? '<small class="sr-t">เกินยอดสั่ง</small>' : ''}`;
+    tip += ` · ${numFmt(q)} ชิ้น · ${who}${over ? ' · ยอดสะสมถึงวันนี้ ' + numFmt(run.sum) + ' เกินยอดสั่ง' : ''}`;
+  }
+  const now = it.d === today, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(d)}</small>`;
+  return `<div class="sr-d${cls}${now ? ' today' : ''}" data-d="${escapeHtml(d)}" title="${escapeHtml(tip)}">`
+    + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}</div>`;
 }
 
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------

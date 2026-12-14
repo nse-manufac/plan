@@ -1,4 +1,4 @@
-// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ยังไม่มีสี ยังไม่มีปุ่มแท็บ)
+// เทสหน้าจอของแท็บ "สถานะการผลิตรายขั้น" (ใบ 2 — การ์ดราย PO · ใบ 3 — สี บับเบิล ความเร็ว · ยังไม่มีปุ่มแท็บ)
 //
 // ใบนี้ยังไม่มีปุ่มแท็บ (มาใบ 4) จึงเปิดหน้าด้วย openStatus() ที่สลับ .view.active แล้วเรียก renderStatusReport()
 // ข้อมูลทุกตัวเป็นของสมมติ (PO-A1 · PN-DEMO-… · SUB-A) · repo เป็น public (F3)
@@ -147,7 +147,7 @@ test('เปิดมาที่กำลังทำ · เลขบนปุ�
 
 // ── ข. การ์ด ───────────────────────────────────────────────────
 
-test('การ์ดบอกยอดสั่ง ยอดรวม คงเหลือ · "—" กับ "0" ต่างกัน · เกิน N · ไม่รวม N วัน · ยอดรวมติดลบโชว์เลขจริง', async ({ page }) => {
+test('การ์ดบอกยอดสั่ง ยอดรวม คงเหลือ · "—" กับ "0" ต่างกัน · เกิน N · ไม่รวม N รายการ · ยอดรวมติดลบโชว์เลขจริง', async ({ page }) => {
   await boot(page, [
     order('a', 'PO-A1', 500), order('e', 'PO-E5', 100), order('z', 'PO-Z0', 400), order('k', 'PO-K1', 200),
     order('q', 'PO-Q1', ''), order('m', 'PO-M1', '1,500'), order('n', 'PO-N1', 100)
@@ -168,7 +168,7 @@ test('การ์ดบอกยอดสั่ง ยอดรวม คงเ
   expect((await cardOf(page, 'PO-Z0')).nums, 'มีรายการแต่รวมได้ศูนย์ = "0" ไม่ใช่ "—"').toEqual(['400', '0', '400']);
   const k = await cardOf(page, 'PO-K1');
   expect(k.nums).toEqual(['200', '80', '120']);
-  expect(k.x).toBe('ไม่รวม 1 วัน');
+  expect(k.x).toBe('ไม่รวม 1 รายการ');
   for (const po of ['PO-Q1', 'PO-M1']) {
     const c = await cardOf(page, po);
     expect(c.nums, `${po}: ยอดสั่งอ่านไม่ได้ → "—" ทั้งยอดสั่งและคงเหลือ ไม่มี NaN`).toEqual(['—', '30', '—']);
@@ -223,7 +223,8 @@ test('กล่องสี่แบบมีคำบนกล่อง — ไ
     rec('b2', 'a', 'winding', 10, '2026-02-30'),
     rec('r1', 'a', 'winding', 50, d[0])
   ]]);
-  const heads = await page.evaluate(d => d.map(x => srDay(x).head), d);
+  // กล่องวันนี้เขียน "วันนี้ DD/MM" แทนชื่อวันย่อ (ใบ 3)
+  const heads = await page.evaluate(d => d.map((x, i) => i === 3 ? 'วันนี้ ' + srDay(x).head.split(' ')[1] : srDay(x).head), d);
   await openStatus(page);
   const c = await cardOf(page, 'PO-A1');
   expect(c.boxes.length, 'สี่วันในเส้นเวลา + สามกล่องวันที่ผิด · ไม่มีกล่องงอกจากวันที่ผิด').toBe(7);
@@ -243,7 +244,7 @@ test('กล่องสี่แบบมีคำบนกล่อง — ไ
   expect(await page.locator('#srList').innerText()).not.toMatch(/[ก-๙]+\. -/);
   // ยอดรวมของการ์ด = ทุกกล่องที่อ่านเป็นเลขได้ รวมวันที่ผิด (buildCumMap นับอยู่แล้ว)
   expect(c.nums[1]).toBe('80');
-  expect(c.x).toBe('ไม่รวม 1 วัน');
+  expect(c.x).toBe('ไม่รวม 1 รายการ');
 });
 
 test('กล่อง 0 ของขั้นส่งของไม่โชว์ "จากใบส่งสินค้า" หรือ "นำเข้าจากใบส่งงาน" เป็นเหตุผล', async ({ page }) => {
@@ -355,4 +356,385 @@ test('บรรทัดตัวตนมีป้ายแค่ PO: กับ
   expect(w.length).toBe(4);
   for (const v of w) expect(v).toBeGreaterThanOrEqual(600);
   expect(await page.$$eval('#srList .sr-tv', es => es.map(e => getComputedStyle(e).fontSize))).toEqual(['18px', '18px', '18px', '18px']);
+});
+
+// ── ค. ใบ 3: สี · บับเบิล ─────────────────────────────────────────
+
+/** สูตรผสมขาวเดียวกับ srTint() แต่เขียนแยกในเทส — ค่าที่คาดต้องไม่ได้มาจากโค้ดที่กำลังตรวจ */
+const tint = (hex, pct) => 'rgb(' + [1, 3, 5].map(i => Math.round(255 + (parseInt(hex.slice(i, i + 2), 16) - 255) * pct / 100)).join(', ') + ')';
+const lum = rgb => {
+  const [r, g, b] = rgb.match(/\d+/g).slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** สไตล์ที่คำนวณแล้วของทุกกล่องในการ์ดแรก */
+const boxStyles = page => page.$$eval('#srList .sr-c:first-child .sr-d', ds => ds.map(d => {
+  const h = getComputedStyle(d.querySelector('.sr-h')), s = getComputedStyle(d);
+  return { cls: d.className.replace('sr-d', '').trim(), hBg: h.backgroundColor, hImg: h.backgroundImage, hColor: h.color,
+    hWeight: Number(h.fontWeight), hLine: h.borderBottomStyle, border: s.borderTopStyle, borderColor: s.borderTopColor,
+    bg: s.backgroundColor, shadow: s.boxShadow, text: d.innerText.replace(/\n/g, ' '), title: d.getAttribute('title') };
+}));
+
+test('27 — หัววันที่บอกความหมาย: ผลิตได้ · 0 · ไม่มียอด · อ่านไม่ได้ · เกินยอดสั่ง · วันที่ผิด · กล่องหลังจุดเกินที่เป็น 0/ค่าดิบไม่แดง', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('q', 'PO-Q1', '')], []);
+  const d = [];
+  for (const n of [-6, -5, -4, -3, -2, -1, 0]) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r7', 'a', 'winding', 5, 'xyz'),
+    rec('r6', 'a', 'winding', 'abc', d[5]),
+    rec('r1', 'a', 'winding', 60, d[0]),
+    rec('r5', 'a', 'winding', 0, d[4], { note: 'รองาน' }),
+    rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน' }),
+    rec('r4', 'a', 'winding', 50, d[3]),
+    rec('r8', 'a', 'winding', 10, d[6]),
+    rec('q1', 'q', 'winding', 500, d[0])
+  ]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const day = tint(await page.evaluate(() => PROCESS_BY_ID.winding.color), 24);
+  const s = await boxStyles(page);
+  expect(s.map(b => b.cls)).toEqual(['', 'zero', 'gap', 'over', 'zero', 'bad', 'over today', 'bad']);
+  expect(s[0]).toMatchObject({ hBg: day, hImg: 'none', hColor: 'rgb(31, 41, 55)', border: 'solid' });
+  expect(s[1]).toMatchObject({ hBg: 'rgb(209, 213, 219)', hColor: 'rgb(31, 41, 55)' });
+  expect(s[2]).toMatchObject({ hBg: 'rgb(255, 255, 255)', border: 'dashed', borderColor: 'rgb(156, 163, 175)', hLine: 'dashed' });
+  expect(s[3]).toMatchObject({ hBg: 'rgb(185, 28, 28)', hColor: 'rgb(255, 255, 255)', border: 'solid' });
+  expect(s[3].hWeight).toBeGreaterThanOrEqual(600);
+  expect(s[3].text, 'สะสม 110 เกินยอดสั่ง 100 → คำบนกล่อง').toContain('เกินยอดสั่ง');
+  expect(s[4].cls, 'ยอด 0 หลังจุดเกินยังเป็นหัวเทา ไม่แดง').toBe('zero');
+  expect(s[6].cls, 'กล่องที่มียอดหลังจุดเกินแดงต่อ').toContain('over');
+  for (const b of [s[5], s[7]]) {
+    expect(b.hImg, 'อ่านไม่ได้และวันที่ผิด = ลายขีด').toContain('repeating-linear-gradient');
+    expect(b).toMatchObject({ border: 'dashed', borderColor: 'rgb(185, 28, 28)', hLine: 'dashed', hColor: 'rgb(31, 41, 55)' });
+    expect(b.hWeight).toBeGreaterThanOrEqual(600);
+    expect(b.hBg, 'แยกจาก "เกินยอดสั่ง" ที่เป็นแดงทึบ').not.toBe(s[3].hBg);
+  }
+  expect(s[7].text, 'วันที่ผิดไม่ร่วมสะสม จึงไม่มีคำเกินยอดสั่ง').not.toContain('เกินยอดสั่ง');
+  // ยอดสั่ง — : ไม่มีกล่องแดง และ "—" เป็นเทาเข้ม ไม่ใช่แดง
+  const q = await page.$$eval('#srList .sr-c', cs => cs.map(c => ({ po: c.querySelector('.sr-tv').textContent,
+    over: c.querySelectorAll('.sr-d.over').length, dash: getComputedStyle(c.querySelector('.sr-k b')).color })));
+  expect(q.find(c => c.po === 'PO: PO-Q1')).toEqual({ po: 'PO: PO-Q1', over: 0, dash: 'rgb(75, 85, 99)' });
+});
+
+test('28 — คงเหลือ 0 เขียว · "เกิน N" แดงเข้ม · "ไม่รวม N รายการ" น้ำตาล · "—" เทาเข้ม', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('b', 'PO-B2', 100), order('c', 'PO-C3', 100)], [
+    rec('a1', 'a', 'winding', 100, '2026-11-04'),
+    rec('b1', 'b', 'winding', 130, '2026-11-04'),
+    rec('c1', 'c', 'winding', 'abc', '2026-11-04'), rec('c2', 'c', 'winding', 'x', '2026-11-04')
+  ]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const k = await page.$$eval('#srList .sr-c', cs => cs.map(c => [c.querySelector('.sr-tv').textContent,
+    [...c.querySelectorAll('.sr-k b, .sr-k .sr-x')].map(b => [b.textContent, getComputedStyle(b).color])]));
+  const by = Object.fromEntries(k);
+  expect(by['PO: PO-A1'][2]).toEqual(['0', 'rgb(22, 101, 52)']);
+  expect(by['PO: PO-B2'][2]).toEqual(['เกิน 30', 'rgb(153, 27, 27)']);
+  expect(by['PO: PO-C3'], 'Tess #157: นับรายการ ไม่ใช่วัน — สองรายการวันเดียวกัน').toEqual([
+    ['100', 'rgb(31, 41, 55)'], ['0', 'rgb(31, 41, 55)'], ['ไม่รวม 2 รายการ', 'rgb(146, 64, 14)'], ['100', 'rgb(31, 41, 55)']]);
+  await page.evaluate(() => { state.records = []; renderStatusReport(); });
+  expect((await page.$$eval('#srList .sr-c:first-child .sr-k b', bs => bs.map(b => [b.textContent, getComputedStyle(b).color])))[1])
+    .toEqual(['—', 'rgb(75, 85, 99)']);
+});
+
+test('29 — บับเบิลบอกวันเต็ม ยอด และที่มา · ไม่มีชื่อเครื่องขึ้น — · ส่งของขึ้นที่มาแทนเครื่อง', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 1000)], []);
+  const words = await page.evaluate(() => [SOURCE_DELIVERY, SOURCE_SHIP_IMPORT]);
+  const d = [await dayOf(page, -5), await dayOf(page, -4), await dayOf(page, -3), await dayOf(page, -1), await dayOf(page, -2)];
+  const full = await page.evaluate(d => d.map(x => srDay(x).full), d);
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('s4', 'a', 'shipping', 0, d[3], { note: 'รอรถ', deviceName: '' }),
+    rec('s1', 'a', 'shipping', 1200, d[0], { note: words[0] }),
+    rec('s2', 'a', 'shipping', 30, d[1], { note: words[1] }),
+    rec('s3', 'a', 'shipping', 'abc', d[2], { deviceName: 'เครื่อง ข' })
+  ]]);
+  await openStatus(page);
+  await pickProc(page, 'shipping');
+  await pickSt(page, 'all');
+  const t = (await boxStyles(page)).map(b => b.title);
+  expect(t).toEqual([
+    `${full[0]} · 1,200 ชิ้น · จากใบส่งสินค้า · ยอดสะสมถึงวันนี้ 1,200 เกินยอดสั่ง`,
+    `${full[1]} · 30 ชิ้น · นำเข้าจากไฟล์ใบส่งงาน (ยอดเก่า) · ยอดสะสมถึงวันนี้ 1,230 เกินยอดสั่ง`,
+    `${full[2]} · ค่าที่คีย์ "abc" อ่านเป็นตัวเลขไม่ได้ · เครื่องที่คีย์ เครื่อง ข`,
+    `${full[4]} · ไม่มีรายการของขั้นนี้`,
+    `${full[3]} · คีย์ไว้ว่าผลิต 0 · เหตุผล รอรถ · เครื่องที่คีย์ —`]);
+});
+
+test('30 — G3: ชื่อเครื่อง เหตุผล และค่าดิบใน title แตก attribute ไม่ได้', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  const d = await dayOf(page, -1);
+  const x = n => `"><img src=x onerror="window.__sr3=${n}">`;
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 5, d, { deviceName: x(1) }),
+    rec('r2', 'a', 'winding', 0, d, { note: x(2), deviceName: x(3) }),
+    rec('r3', 'a', 'winding', x(4), d)
+  ]]);
+  await openStatus(page);
+  expect(await page.locator('#view-status img').count()).toBe(0);
+  const t = (await boxStyles(page)).map(b => b.title);
+  expect(t[0]).toContain('เครื่องที่คีย์ ' + x(1));
+  expect(t[1]).toContain('เหตุผล ' + x(2) + ' · เครื่องที่คีย์ ' + x(3));
+  expect(t[2]).toContain(`ค่าที่คีย์ "${x(4)}"`);
+  expect(await page.evaluate(() => window.__sr3)).toBeUndefined();
+});
+
+test('73 — สีขั้นอยู่ที่พื้นหัวการ์ดอย่างเดียว: ขอบการ์ดสีกลางทุกด้าน · ปุ่มขั้นสีไม่ขึ้นกับขั้น · ไม่มีแถบความคืบหน้าหรือ %', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], [rec('r1', 'a', 'winding', 50, '2026-11-04'), rec('r2', 'a', 'assembly', 50, '2026-11-04')]);
+  await openStatus(page);
+  // ปุ่มมี transition .15s และเมาส์ค้างบนปุ่มที่เพิ่งกด (hover) — ปิดทั้งสองอย่างก่อนอ่านสี ไม่งั้นอ่านได้ค่ากลางทาง
+  await page.addStyleTag({ content: '#view-status *{transition:none!important}' });
+  const look = () => page.mouse.move(0, 0).then(() => page.evaluate(() => {
+    const c = getComputedStyle(document.querySelector('#srList .sr-c')), top = getComputedStyle(document.querySelector('#srList .sr-top'));
+    const btn = s => { const b = getComputedStyle(document.querySelector(`#srProcBtns button${s}`)); return [b.backgroundColor, b.color, b.borderTopColor]; };
+    return { edge: ['Top', 'Right', 'Bottom', 'Left'].map(k => [c['border' + k + 'Width'], c['border' + k + 'Color']]),
+      topEdge: [top.borderTopWidth, top.borderTopStyle], head: top.backgroundColor,
+      on: btn('[aria-pressed="true"]'), off: btn('[aria-pressed="false"]') };
+  }));
+  const w = await look();
+  expect(new Set(w.edge.map(String)).size, 'ขอบการ์ดเท่ากันทุกด้าน ไม่มีแถบสีด้านบน').toBe(1);
+  expect(w.edge[0]).toEqual(['1px', 'rgb(201, 208, 218)']);
+  expect(w.topEdge[1]).toBe('none');
+  await pickProc(page, 'assembly');
+  const a = await look();
+  expect(a.head, 'หัวการ์ดเปลี่ยนตามขั้น').not.toBe(w.head);
+  expect([a.on, a.off, a.edge], 'ปุ่มและขอบไม่เปลี่ยนตามขั้น').toEqual([w.on, w.off, w.edge]);
+  expect(await page.locator('#view-status :is(progress, [role=progressbar])').count()).toBe(0);
+  expect(await page.locator('#view-status').innerText()).not.toContain('%');
+});
+
+test('74 — หัววันที่ผลิตได้สีเดียวทุกกล่องไม่ว่ายอดมากน้อย · ตัวกล่องพื้นขาวทุกแบบ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100)], []);
+  const d = [];
+  for (const n of [-4, -3, -2, -1]) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 1, d[0]), rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน' }),
+    rec('r3', 'a', 'winding', 'abc', d[2]), rec('r4', 'a', 'winding', 5000, d[3]), rec('r5', 'a', 'winding', 5, 'bad')
+  ]]);
+  await openStatus(page);
+  await page.evaluate(() => { state.orders[0].orderQty = 100000; renderStatusReport(); });
+  const s = await boxStyles(page);
+  expect(s.map(b => b.cls)).toEqual(['', 'zero', 'bad', '', 'gap today', 'bad']);
+  expect(s[3].hBg, 'ยอด 1 กับ 5,000 หัวสีเดียวกัน').toBe(s[0].hBg);
+  for (const b of s) expect(b.bg, b.cls).toBe('rgb(255, 255, 255)');
+});
+
+test('75 — เปลี่ยนขั้นแล้วสีหัวการ์ด หัววันที่ และตัวอย่างในแถบสัญลักษณ์เปลี่ยนตาม · ขั้นที่เพิ่มเองใช้สีของมัน · คอนทราสต์ ≥ 7:1', async ({ page }) => {
+  const procs = PROCS.map(p => p.id === 'trim' ? Object.assign({}, p, { color: '#0d9488' }) : p);
+  await boot(page, [order('a', 'PO-A1', 500)], [], procs);
+  const d = await dayOf(page, -1);
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 50, d), rec('r2', 'a', 'trim', 40, d), rec('r3', 'a', 'shipping', 30, d)]]);
+  await openStatus(page);
+  const legend = await page.locator('#view-status .sr-lg').elementHandle();
+  const look = () => page.evaluate(() => ({
+    card: getComputedStyle(document.querySelector('#srList .sr-top')).backgroundColor,
+    day: getComputedStyle(document.querySelector('#srList .sr-d .sr-h')).backgroundColor,
+    sw: getComputedStyle(document.querySelector('#view-status .sr-lg .sr-sw')).backgroundColor,
+    ink: [...document.querySelectorAll('#srList .sr-top *, #srList .sr-h')].filter(e => e.firstChild && e.firstChild.nodeType === 3)
+      .map(e => getComputedStyle(e).color)
+  }));
+  for (const [p, hex] of [['winding', '#2a78d6'], ['trim', '#0d9488'], ['shipping', '#d6409f']]) {
+    await pickProc(page, p);
+    const v = await look();
+    expect([v.card, v.day, v.sw], p).toEqual([tint(hex, 20), tint(hex, 24), tint(hex, 24)]);
+    for (const c of new Set(v.ink)) {
+      expect(contrast(c, v.card), `${p}: ${c} บนหัวการ์ด`).toBeGreaterThanOrEqual(c === 'rgb(146, 64, 14)' || c === 'rgb(22, 101, 52)' || c === 'rgb(153, 27, 27)' ? 5 : 7);
+    }
+    expect(contrast('rgb(31, 41, 55)', v.day), `${p}: ตัวหนังสือบนหัววันที่`).toBeGreaterThanOrEqual(7);
+  }
+  expect(await legend.evaluate(e => e.isConnected), 'แถบสัญลักษณ์เป็น HTML คงที่ ไม่ถูกวาดใหม่').toBe(true);
+  expect(await page.locator('#view-status .sr-lg li').allInnerTexts()).toEqual(
+    ['ผลิตได้', 'คีย์ไว้ว่าผลิต 0', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านไม่ได้ / วันที่ผิด', 'วันนี้']);
+});
+
+test('Tess #158 — ยอด 0 ที่ไม่มีเหตุผลก็หัวเทา · แถบสัญลักษณ์เรียกหัวเทาว่า "คีย์ไว้ว่าผลิต 0" ไม่อ้างว่ามีเหตุผล', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  const d = await dayOf(page, -1);
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 0, d)]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const c = await cardOf(page, 'PO-A1');
+  expect(c.boxes[0]).toMatchObject({ q: '0', t: [] });
+  expect(c.boxes[0].cls.split(' '), 'ไม่มีเหตุผลก็ได้คลาส zero').toContain('zero');
+  const sw = await page.evaluate(() => [
+    getComputedStyle(document.querySelector('#srList .sr-d.zero .sr-h')).backgroundColor,
+    getComputedStyle(document.querySelector('#view-status .sr-lg .sr-sw.zero')).backgroundColor]);
+  expect(sw[0], 'หัวกล่องสีเดียวกับตัวอย่างในแถบสัญลักษณ์').toBe(sw[1]);
+  const zeroItem = await page.locator('#view-status .sr-lg li:has(.sr-sw.zero)').innerText();
+  expect(zeroItem).toBe('คีย์ไว้ว่าผลิต 0');
+  expect(await page.locator('#view-status .sr-lg').innerText()).not.toContain('มีเหตุผล');
+});
+
+test('76 — G3: สีขั้นที่ซิงค์มาผิดรูปแบบใช้เทาแทน · ไม่แตกหน้า · ไม่ยิงคำขอออกเน็ต · สีไม่อยู่ใน HTML ของการ์ด', async ({ page }) => {
+  const evil = ['#111;background-image:url(http://example.invalid/x)', '#111" onmouseover="window.__sr4=1" x="'];
+  const procs = PROCS.map(p => p.id === 'trim' ? Object.assign({}, p, { color: evil[0] })
+    : p.id === 'repair' ? Object.assign({}, p, { color: evil[1] }) : p);
+  const out = [];
+  page.on('request', r => { if (!r.url().startsWith('http://127.0.0.1')) out.push(r.url()); });
+  await boot(page, [order('a', 'PO-A1', 500)], [rec('r1', 'a', 'trim', 40, '2026-11-04'), rec('r2', 'a', 'repair', 4, '2026-11-04')], procs);
+  await openStatus(page);
+  for (const p of ['trim', 'repair']) {
+    await pickProc(page, p);
+    await pickSt(page, 'all');
+    const v = await page.evaluate(() => ({ html: document.getElementById('view-status').innerHTML,
+      card: getComputedStyle(document.querySelector('#srList .sr-top')).backgroundColor,
+      day: getComputedStyle(document.querySelector('#srList .sr-d .sr-h')).backgroundColor,
+      img: getComputedStyle(document.querySelector('#srList .sr-d .sr-h')).backgroundImage }));
+    expect([v.card, v.day, v.img], p).toEqual([tint('#6b7280', 20), tint('#6b7280', 24), 'none']);
+    for (const e of evil) expect(v.html).not.toContain(e.slice(0, 12));
+    await page.locator('#srList .sr-d').first().hover();
+  }
+  await page.waitForTimeout(200);
+  expect(out, 'ไม่มีคำขอออกนอกเครื่อง').toEqual([]);
+  expect(await page.evaluate(() => window.__sr4)).toBeUndefined();
+});
+
+test('77 — ตัวหนังสือในแท็บไม่เล็กกว่า 14 px และอยู่ในชุดสีที่กำหนด · บรรทัดตัวตนตัวหนา', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { subName: 'SUB-A' }), order('b', 'PO-B2', 100)], []);
+  const d = [];
+  for (const n of [-4, -3, -2, -1]) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 60, d[0]), rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน' }),
+    rec('r3', 'a', 'winding', 'abc', d[2]), rec('r4', 'a', 'winding', 50, d[3]), rec('r5', 'a', 'winding', 5, 'bad'),
+    rec('b1', 'b', 'winding', 100, d[0])
+  ]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const ok = ['rgb(31, 41, 55)', 'rgb(55, 65, 81)', 'rgb(255, 255, 255)', 'rgb(22, 101, 52)', 'rgb(153, 27, 27)', 'rgb(146, 64, 14)', 'rgb(75, 85, 99)'];
+  const bad = await page.evaluate(ok => [...document.querySelectorAll('#view-status *')]
+    .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && e.offsetParent)
+    .map(e => { const s = getComputedStyle(e); return [e.className || e.tagName, e.textContent.trim().slice(0, 20), parseFloat(s.fontSize), s.color]; })
+    .filter(([, , f, c]) => f < 14 || !ok.includes(c)), ok);
+  expect(bad).toEqual([]);
+  const w = await page.$$eval('#srList .sr-tv', es => es.map(e => Number(getComputedStyle(e).fontWeight)));
+  for (const v of w) expect(v).toBeGreaterThanOrEqual(600);
+});
+
+// ── ง. ข้อสังเกตของ Tess บน #157 ───────────────────────────────────
+
+test('Tess #157 ข้อ 3 — รายการที่ date เป็น null ไม่โชว์คำว่า null ทั้งบนกล่องและใน data-d', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 5, null), rec('r2', 'a', 'winding', 7, '2026-11-04')]]);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  const c = await cardOf(page, 'PO-A1');
+  const last = c.boxes[c.boxes.length - 1];
+  expect(last).toMatchObject({ h: 'วันที่ผิด', dd: '', q: '5' });
+  expect(await page.locator('#srList').innerHTML()).not.toContain('null');
+});
+
+test('Tess #157 ข้อ 4 — ขั้นที่โฟกัสอยู่ถูกซ่อนจากเครื่องอื่น → โฟกัสถอยไปปุ่มแรกของแถบ ไม่ตก BODY และจอไม่เลื่อน', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], [rec('r1', 'a', 'support', 5, '2026-11-04')]);
+  await openStatus(page);
+  await pickProc(page, 'support');
+  await page.locator('#srProcBtns button[data-proc="support"]').focus();
+  const y = await page.evaluate(() => scrollY);
+  await page.evaluate(() => {
+    state.processes = state.processes.map(p => p.id === 'support' ? Object.assign({}, p, { hidden: true }) : p);
+    applyProcessList(composeProcesses(state.processes));
+    renderAll();
+  });
+  expect(await page.evaluate(() => [document.activeElement.tagName, document.activeElement.dataset.proc]))
+    .toEqual(['BUTTON', await page.evaluate(() => PROCESSES[0])]);
+  expect(await page.evaluate(() => scrollY)).toBe(y);
+});
+
+test('Tess #157 ข้อ 5 — Sub-Name หรือสัปดาห์ว่าง ไม่วาดช่องเปล่ากลางบรรทัดตัวตน', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500, { subName: '', week: '  ' }), order('b', 'PO-B2', 500, { subName: null, week: 'WK 02' })],
+    [rec('r1', 'a', 'winding', 5, '2026-11-04'), rec('r2', 'b', 'winding', 5, '2026-11-04')]);
+  await openStatus(page);
+  expect((await cardOf(page, 'PO-A1')).ids).toEqual(['PO: PO-A1', 'P/N: PN-DEMO-a']);
+  expect((await cardOf(page, 'PO-B2')).ids).toEqual(['PO: PO-B2', 'P/N: PN-DEMO-b', 'WK 02']);
+  expect(await page.$$eval('#srList .sr-tv', es => es.filter(e => !e.textContent.trim()).length)).toBe(0);
+});
+
+// ── จ. ใบ 3: แก้การ์ดในที่ (3-grant §5.2 ข้อ 4) ───────────────────────
+
+const cardEls = page => page.evaluateHandle(() => [...document.querySelectorAll('#srList > *')]);
+const sameAs = (page, h) => page.evaluate(old => { const now = [...document.querySelectorAll('#srList > *')];
+  return now.map(e => old.indexOf(e)); }, h);
+
+test('31 — รอบซิงค์ที่ข้อมูลไม่เปลี่ยน: การ์ดทุกใบเป็น element ตัวเดิม · หน้าไม่เด้ง · โฟกัสบนปุ่มขั้นไม่หลุด', async ({ page }) => {
+  const os = [], rs = [];
+  for (let i = 0; i < 30; i++) { os.push(order('o' + i, 'PO-' + String(i).padStart(2, '0'), 1000)); rs.push(rec('r' + i, 'o' + i, 'winding', 10, '2026-11-04')); }
+  await boot(page, os, rs);
+  await openStatus(page);
+  await page.evaluate(() => scrollTo(0, 900));
+  // locator.focus() เลื่อนปุ่มเข้าจอเอง — ต้องโฟกัสแบบไม่เลื่อน ไม่งั้นด่าน scrollY ไม่มีฟัน
+  await page.evaluate(() => document.querySelector('#srProcBtns button[data-proc="winding"]').focus({ preventScroll: true }));
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(0);
+  const h = await cardEls(page);
+  const btn = await page.locator('#srProcBtns button[data-proc="winding"]').elementHandle();
+  await page.evaluate(() => renderAll());
+  expect(await sameAs(page, h)).toEqual([...Array(30).keys()]);
+  expect(await page.evaluate(() => scrollY)).toBe(y);
+  expect(await btn.evaluate(b => b.isConnected && document.activeElement === b), 'ปุ่มตัวเดิมและยังโฟกัสอยู่').toBe(true);
+});
+
+test('32 · 33 — แก้รายการเดียว: เปลี่ยนเฉพาะการ์ดของใบนั้น · ใบที่เพิ่งคีย์ครบหลุดจากกลุ่มและลำดับที่เหลือยังถูก', async ({ page }) => {
+  await boot(page, [order('c', 'PO-C3', 100), order('a', 'PO-A1', 100), order('b', 300, 100), order('d', 'PO-D4', 100)], [
+    rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04'),
+    rec('r3', 'c', 'winding', 10, '2026-11-04'), rec('r4', 'd', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  const ids = () => cards(page).then(cs => cs.map(c => c.ids[0]));
+  const order0 = await ids();
+  expect(order0).toEqual(['PO: 300', 'PO: PO-A1', 'PO: PO-C3', 'PO: PO-D4']);
+  let h = await cardEls(page);
+  await page.evaluate(() => { state.records.find(r => r.id === 'r3').qty = 20; renderAll(); });
+  expect(await sameAs(page, h), 'เฉพาะการ์ด PO-C3 เป็น element ใหม่').toEqual([0, 1, -1, 3]);
+  expect((await cardOf(page, 'PO-C3')).nums[1]).toBe('20');
+  h = await cardEls(page);
+  await page.evaluate(() => { state.records.find(r => r.id === 'r1').qty = 100; renderAll(); });
+  expect(await ids()).toEqual(['PO: 300', 'PO: PO-C3', 'PO: PO-D4']);
+  expect(await sameAs(page, h)).toEqual([0, 2, 3]);
+  // กลับมาอยู่กลุ่มเดิมก็ต้องกลับมาที่เดิมในลำดับ
+  await page.evaluate(() => { state.records.find(r => r.id === 'r1').qty = 50; renderAll(); });
+  expect(await ids()).toEqual(order0);
+  // ทุกใบครบ → ข้อความตอนว่างแทนการ์ด และกลับมาเป็นการ์ดได้
+  await page.evaluate(() => { state.records.forEach(r => { r.qty = 100; }); renderAll(); });
+  expect(await page.locator('#srList > *').count()).toBe(1);
+  expect(await page.locator('#srList .sr-empty').innerText()).toBe('ไม่มีใบที่กำลังทำขั้น Winding');
+  await page.evaluate(() => { state.records.forEach(r => { r.qty = 10; }); renderAll(); });
+  expect(await ids()).toEqual(order0);
+});
+
+test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์และแก้หนึ่งรายการเร็วกว่าวาดใหม่ทั้งหมดตามเพดาน · การ์ดอื่นเป็นตัวเดิม', async ({ page }) => {
+  test.setTimeout(180000);
+  await boot(page, [], []);
+  await page.setViewportSize({ width: 819, height: 900 });
+  await page.evaluate(() => {
+    const t = todayISO(), os = [], rs = [], mk = (id, i) => ({ id, week: 'WK 01', poNo: 'PO-' + String(i).padStart(4, '0'), pn: 'PN-DEMO-' + i,
+      subName: 'TUE-U', orderQty: 100000, orderDate: '2026-01-01', status: 'active', importedAt: '2026-01-01T00:00:00.000Z' });
+    const r = (id, o, q, date) => ({ id, orderId: o, process: 'winding', qty: q, date, note: '', deviceName: 'เครื่องทดสอบ', voided: false });
+    for (let i = 0; i < 700; i++) {
+      os.push(mk('o' + i, i));
+      if (i < 400) for (let k = 59; k > 0; k -= 2) rs.push(r('r' + i + '_' + k, 'o' + i, 10 + (i % 7), addDaysISO(t, -k)));
+      else if (i < 550) rs.push(r('d' + i, 'o' + i, 100000, addDaysISO(t, -3)));
+    }
+    state.orders = os; state.records = rs.reverse();
+  });
+  await openStatus(page);
+  expect(await page.locator('#srList .sr-c').count()).toBe(400);
+  expect(await page.locator('#srList .sr-d').count()).toBe(24000);
+  const m = await page.evaluate(() => {
+    const L = document.getElementById('srList'), time = f => { void document.documentElement.offsetHeight; const a = performance.now(); f();
+      void document.documentElement.offsetHeight; return performance.now() - a; };
+    const med = a => a.slice().sort((x, y) => x - y)[2], cold = [], warm = [], one = [];
+    for (let i = 0; i < 5; i++) cold.push(time(() => { L.innerHTML = ''; srBars = ''; renderStatusReport(); }));
+    scrollTo(0, 20000);
+    const y = scrollY, before = [...L.children];
+    for (let i = 0; i < 5; i++) warm.push(time(() => renderStatusReport()));
+    const warmSame = L.firstElementChild === before[0] && L.lastElementChild === before[399];
+    const rec = state.records.find(r => r.orderId === 'o200');
+    for (let i = 0; i < 5; i++) one.push(time(() => { rec.qty = Number(rec.qty) + 1; renderStatusReport(); }));
+    const after = [...L.children], kept = after.filter((e, i) => e === before[i]).length;
+    return { cold: med(cold), warm: med(warm), one: med(one), warmSame, kept, scrolled: scrollY - y };
+  });
+  console.log(`[34] 24,000 กล่อง · เย็น ${m.cold.toFixed(0)} ms · อุ่น ${m.warm.toFixed(0)} ms · แก้หนึ่งรายการ ${m.one.toFixed(0)} ms`);
+  const msg = `เย็น ${m.cold.toFixed(0)} · อุ่น ${m.warm.toFixed(0)} · แก้หนึ่ง ${m.one.toFixed(0)} ms`;
+  expect(m.cold, msg).toBeLessThan(5000);
+  expect(m.warm / m.cold, msg).toBeLessThan(0.5);
+  expect(m.one / m.cold, msg).toBeLessThan(0.6);
+  expect(m.warmSame, 'รอบซิงค์: การ์ดแรกและสุดท้ายเป็นตัวเดิม').toBe(true);
+  expect(m.kept, 'แก้หนึ่งรายการ: อีก 399 การ์ดเป็นตัวเดิม').toBe(399);
+  expect(m.scrolled, 'จอไม่เลื่อน').toBe(0);
 });
