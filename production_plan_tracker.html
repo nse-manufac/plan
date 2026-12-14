@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-14.1">
+<meta name="app-version" content="2026-12-14.2">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -217,6 +217,8 @@
   #srList{display:flex;flex-direction:column;gap:12px;}
   #view-status .sr-empty{padding:28px;text-align:center;font-size:15px;color:#374151;border:1px dashed #c9d0da;border-radius:12px;}
   #view-status .sr-c{border:1px solid #c9d0da;border-radius:12px;background:#fff;overflow:hidden;}
+  /* ข้ามการจัดหน้าการ์ดนอกจอ (ข้อ 28) — ใช้ได้เพราะ srPaint แก้การ์ดในที่ ไม่แทน element (บทเรียน wtLd #150) · ค่าเดาความสูงตั้งต่อการ์ดใน srPaint */
+  #view-status .sr-c{content-visibility:auto;} @media print{#view-status .sr-c{content-visibility:visible;}}
   #view-status .sr-top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 24px;padding:16px;background:var(--sr-card);}
   #view-status .sr-id{flex:1 1 240px;min-width:0;display:flex;flex-wrap:wrap;gap:4px 24px;font-size:18px;font-weight:600;line-height:26px;color:#1f2937;font-variant-numeric:tabular-nums;}
   #view-status .sr-tv{white-space:nowrap;}
@@ -1293,7 +1295,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-14.1"></script>
-<script src="app.js?v=2026-12-14.1"></script>
+<script src="core/dates.js?v=2026-12-14.2"></script>
+<script src="app.js?v=2026-12-14.2"></script>
 </body>
 </html>

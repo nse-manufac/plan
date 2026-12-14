@@ -177,8 +177,8 @@ const NAME_MAX = 40;
  * ⚠️ inspection กับ shipping ต้องอยู่ท้ายสุดเสมอ และห้ามเปลี่ยน id
  *    หน้า FG (inspection − shipping) ใบส่งของ แผงเทียบ Call In สถานะส่งครบ ผูกกับสอง id นี้ตรง ๆ
  *
- * ⚠️ สีของแต่ละขั้นเก็บที่นี่ที่เดียว แต่ถูกอ่านห้าที่ — แท่งกราฟ · คำอธิบายสีเหนือกราฟ ·
- *    สีเหลี่ยมหน้าแถวของคำอธิบายสี · การ์ดของมุมมองแยกรายขั้น · หัวการ์ด/หัววันที่ของแท็บสถานะการผลิตรายขั้น (srColor)
+ * ⚠️ สีของแต่ละขั้นเก็บที่นี่ที่เดียว แต่ถูกอ่านหลายที่ — รายชื่อฉบับเดียวอยู่ที่ CLAUDE.md ย่อหน้า "สีขั้นโผล่สี่ที่"
+ *    (ไม่นับเลขซ้ำที่นี่ — เคยนับไม่ตรงกันสองฉบับ · Tess #158) เพิ่มที่ใหม่ให้แก้ย่อหน้านั้น
  *    เดิมสีถูกเขียนไว้สองที่ แก้ที่เดียวแล้วอีกที่ค้างไว้ = คำอธิบายชี้ผิดแท่ง โดยไม่มีอะไรฟ้อง */
 const DEFAULT_PROCESSES = [
   {id:'winding',    label:'Winding/Trimming',  short:'Winding',    icon:'🌀', color:'#2a78d6', defaultOffset:10,   offsetInputId:'offW'},
@@ -3710,9 +3710,12 @@ function srTimeline(row, today){
 /** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
 let srProc = null, srStatus = 'doing';
 const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เริ่ม'], ['done','ครบแล้ว'], ['all','ทั้งหมด']];
-/** srMemo = html ล่าสุดของแต่ละการ์ด (element → html)
- * srLast = ผลการวาดล่าสุด · ตอนนี้เขียนอย่างเดียว ยังไม่มีใครอ่าน — เก็บไว้รอใบ 5ค (แก้การ์ดเดียว) อย่าลบ */
-const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '';
+/** srMemo = html ข้างในล่าสุดของแต่ละกรอบการ์ด (element → html)
+ * srLast = ผลการวาดล่าสุด · ตอนนี้เขียนอย่างเดียว ยังไม่มีใครอ่าน — เก็บไว้รอใบ 5ค (แก้การ์ดเดียว) อย่าลบ
+ *  srGen = รอบวาดล่าสุด — ทุกทางเข้าเรียก renderStatusReport() ซึ่งบวกเลขนี้ ชุดที่ค้างของรอบเก่าเห็นแล้วเลิกเอง */
+const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '', srGen = 0;
+/** ทยอยวาด (ข้อ 28): งบต่อชุดนับเป็นเวลา ms (3-grant-r5 §8.2 — เครื่องเร็ว/ช้าได้ขนาดชุดเอง) · ค่าเดาความสูงการ์ดวัดที่จอ 819 (ข้อ 6) */
+const SR_SLICE = 40, SR_HEAD = 140, SR_ROW = 79, SR_BOXW = 108;
 /** ตรวจ `#rrggbb` เอง — validProcessList() ไม่ตรวจช่อง color และ escapeHtml ไม่กัน `;` `url(...)` (CLAUDE.md สีขั้น G3) */
 function srColor(p){ const c = String((PROCESS_BY_ID[p] || {}).color || ''); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#6b7280'; }
 /** ผสมขาว (Mira 16.3) → `rgb(r,g,b)` จากตัวเลขล้วน · คิดใน JS ไม่ใช้ color-mix() (Chrome 111+ · เครื่องเก่าได้หัวขาวเงียบ ๆ) */
@@ -3723,6 +3726,7 @@ function renderStatusReport(){
      ถอดแล้วไม่ใช่แค่ "ไม่พัง" แต่ยอดรวมกลายเป็น 0 ขณะกล่องมียอด (`emptyCum` ไม่มีกุญแจของขั้นที่ซ่อน)
      ทุกทางเข้า (ปุ่มขั้น · รอบซิงค์ · ปุ่มแท็บใบ 4) ต้องเรียกฟังก์ชันนี้ ไม่เรียก srRows ตรง */
   if(!PROCESSES.includes(srProc)) srProc = MAIN_PROCESSES[0];
+  const listW = document.getElementById('srList').clientWidth;   // อ่านก่อนเขียนอะไร — ไม่สลับอ่าน-เขียนในลูป
   const today = todayISO(), all = srRows(srProc), P = PROCESS_BY_ID[srProc], n = {doing:0, none:0, done:0, all:all.length};
   all.forEach(r=>{ n[r.st]++; });
   // สีขั้นลงเป็นตัวแปร CSS บนแท็บ ไม่อยู่ในสตริงการ์ด (G3) — srMemo จึงไม่พลาดเพราะสี
@@ -3742,30 +3746,51 @@ function renderStatusReport(){
   }
   const rows = srStatus === 'all' ? all : all.filter(r=> r.st === srStatus), L = P.label;
   srLast = {byId: new Map(rows.map(r=> [String(r.o.id), r])), P, today};
-  srPaint(document.getElementById('srList'), rows.length ? rows.map(r=> ({key: 'o:' + r.o.id, html: srCardHtml(r, P, today, true)}))
-    : [{key: '', html: `<div class="sr-empty">${escapeHtml({doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว',
-      done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ', all:'ไม่มีใบที่ตรงกับตัวกรอง'}[srStatus])}</div>`}]);
-}
-
-/** แก้รายการ "ในที่" ทีละการ์ด แบบ wtLdRowsDraw (3-grant §5.2) — html เท่าเดิมไม่แตะ element จึงไม่เด้ง · จับคู่ด้วย dataset (G3)
- *  🚫 ห้ามถอยไปเขียน innerHTML ทั้งก้อน · ห้าม content-visibility (§5.2 ข้อ 5) */
-function srPaint(box, items){
-  const want = new Set(items.map(x=> x.key)), have = new Map(), tpl = document.createElement('template');
-  for(const el of [...box.children]){ const k = el.dataset.srKey; if(k == null || !want.has(k) || have.has(k)) el.remove(); else have.set(k, el); }
-  let next = box.firstElementChild;
-  for(const x of items){
-    let el = have.get(x.key);
-    if(!el || srMemo.get(el) !== x.html){
-      tpl.innerHTML = x.html; const fresh = tpl.content.firstElementChild;
-      fresh.dataset.srKey = x.key; srMemo.set(fresh, x.html);
-      if(el){ if(next === el) next = fresh; el.replaceWith(fresh); }
-      el = fresh;
-    }
-    if(el === next) next = el.nextElementSibling; else box.insertBefore(el, next);
+  const box = document.getElementById('srList');
+  if(!rows.length){
+    const h = `<div class="sr-empty">${escapeHtml({doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว',
+      done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ', all:'ไม่มีใบที่ตรงกับตัวกรอง'}[srStatus])}</div>`;
+    ++srGen; if(srMemo.get(box) !== h){ box.innerHTML = h; srMemo.set(box, h); }
+    return box.setAttribute('aria-busy', 'false');
   }
+  srMemo.delete(box);
+  srPaint(box, rows, P, today, Math.max(1, Math.floor(listW / SR_BOXW)));
 }
 
-/** การ์ดหนึ่งใบ · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4 ส่งค่าจริง) */
+/** วาดการ์ดแบบทยอย + แก้ในที่ (ข้อ 28 · 3-grant-r5) — ชุดแรกทันที แต่ละชุดวาดจนครบงบ SR_SLICE ms แล้วพักด้วย setTimeout
+ *  การ์ดที่ไม่เปลี่ยนแค่เทียบสตริง (ถูก) จึงได้หลายใบต่อชุดเอง · การ์ดใหญ่กว่างบวาดทั้งใบในชุดเดียว ไม่ตัดกลางการ์ด
+ *  🚨 กรอบการ์ด (<article data-sr-key>) สร้างครั้งเดียวต่อกุญแจ ข้อมูลเปลี่ยน → แก้ innerHTML ข้างใน **ห้ามถอยกลับไปแทน element**
+ *     การ์ดใช้ content-visibility:auto — element ใหม่ไม่เคยถูกวาด เบราว์เซอร์จึงใช้ค่าเดาแทนความสูงจริง → จอเด้ง (บทเรียน wtLd #150)
+ *  กุญแจ = ขั้น|id (สลับขั้นแล้วการ์ดขั้นเก่าถูกลบหมดในชุดแรก) · ตั้งผ่าน dataset จับคู่ด้วย dataset (G3)
+ *  ค่าเดาความสูงตั้งครั้งเดียวตอนสร้างกรอบ ตัวเลขล้วน · ห้ามตั้งทับทีหลัง (`auto` จำความสูงจริงไว้แล้ว)
+ *  aria-busy="true" = ยังวาดไม่ครบ (โปรแกรมอ่านหน้าจอ · เทสรอด้วย srSettle) · ทุกชุดเลิกเองถ้ามีรอบใหม่หรือออกจากแท็บ */
+function srPaint(box, rows, P, today, perRow){
+  const gen = ++srGen, view = document.getElementById('view-status'), keyOf = r=> srProc + '|' + r.o.id;
+  const want = new Set(rows.map(keyOf)), have = new Map();
+  for(const el of [...box.children]){ const k = el.dataset.srKey; if(k == null || !want.has(k) || have.has(k)) el.remove(); else have.set(k, el); }
+  box.setAttribute('aria-busy', 'true');
+  let i = 0, prev = null;
+  const step = ()=>{
+    if(gen !== srGen || !view.classList.contains('active')) return;
+    for(const t0 = performance.now(); i < rows.length && performance.now() - t0 < SR_SLICE; i++){   // ใบแรกของชุดผ่านเสมอ (เพิ่งจับเวลา)
+      const r = rows[i], k = keyOf(r), html = srCardHtml(r, P, today, true);
+      let el = have.get(k);
+      if(!el){
+        el = document.createElement('article'); el.className = 'sr-c'; el.dataset.srKey = k;
+        el.style.containIntrinsicSize = `auto ${Math.round(SR_HEAD + Math.ceil(r.nBox / perRow) * SR_ROW)}px`;
+      }
+      if(srMemo.get(el) !== html){ el.innerHTML = html; srMemo.set(el, html); }
+      const at = prev ? prev.nextElementSibling : box.firstElementChild;
+      if(el !== at) box.insertBefore(el, at);
+      prev = el;
+    }
+    if(i < rows.length) return void setTimeout(step, 0);
+    box.setAttribute('aria-busy', 'false');   // ไม่มีการ์ดเกินท้าย: ลูปแรกลบกุญแจที่ไม่อยู่ใน rows แล้ว ที่เหลือถูกย้ายเข้าที่ครบ
+  };
+  step();
+}
+
+/** เนื้อในการ์ดหนึ่งใบ (กรอบ <article> อยู่ที่ srPaint) · ตั้ง `row.nBox` = จำนวนกล่อง · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4) */
 function srCardHtml(row, P, today, showSub){
   const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim(), dash = '<b class="sr-none">—</b>';
   // คงเหลือคิดตอนวาด (srRows ไม่คืน) · ห้ามครอบที่ 0 — ยอดเกินต้องเห็นเป็นตัวเลข (หลักเดียวกับ fgRows)
@@ -3774,8 +3799,9 @@ function srCardHtml(row, P, today, showSub){
   const ids = [['PO: ', o.poNo], ['P/N: ', o.pn]].concat(showSub ? [['', o.subName]] : [], [['', o.week]])
     .map(([l,v])=> [l, String(v == null ? '' : v)]).filter(([l,v])=> l || v.trim());   // ค่าว่างไม่วาด span (ช่องเปล่า 48 px · Tess #157)
   /* วันที่ผิดต่อท้ายสุด · ห้ามส่งเข้า srDay — srDay('abc') คืน "จ. -" ดูเป็นวันจริงที่อ่านไม่ออก (Tess 3) */
-  const boxes = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))).map(it=> srBoxHtml(it, row, run, today)).join('');
-  return `<article class="sr-c"><div class="sr-top"><div class="sr-id">`
+  const its = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))), boxes = its.map(it=> srBoxHtml(it, row, run, today)).join('');
+  row.nBox = its.length;
+  return `<div class="sr-top"><div class="sr-id">`
     + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(v)}</span>`).join('') + `</div>`
     + `<div class="sr-nums"><div class="sr-k"><small>ยอดสั่ง</small>${row.oq == null ? `<b class="sr-none" title="${escapeHtml(raw
       ? `ยอดสั่งในข้อมูลคือ "${raw}" อ่านเป็นตัวเลขไม่ได้` : 'ไม่มียอดสั่งในข้อมูล')}">—</b>` : `<b>${numFmt(row.oq)}</b>`}</div>`
@@ -3784,7 +3810,7 @@ function srCardHtml(row, P, today, showSub){
     + `${row.badN ? `<small class="sr-x">ไม่รวม ${numFmt(row.badN)} รายการ</small>` : ''}</div>`
     + `<div class="sr-k"><small>คงเหลือ</small>${left == null ? dash : left < 0 ? `<b class="sr-over">เกิน ${numFmt(-left)}</b>`
       : `<b${left === 0 ? ' class="sr-ok"' : ''}>${numFmt(left)}</b>`}</div></div></div>`
-    + `<div class="sr-body">${boxes ? `<div class="sr-days">${boxes}</div>` : 'ยังไม่มีการคีย์ยอดของขั้นนี้'}</div></article>`;
+    + `<div class="sr-body">${boxes ? `<div class="sr-days">${boxes}</div>` : 'ยังไม่มีการคีย์ยอดของขั้นนี้'}</div>`;
 }
 
 /** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · "วันนี้" ซ้อนได้ทุกแบบ
