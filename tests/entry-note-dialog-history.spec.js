@@ -348,6 +348,26 @@ test('จอเตี้ยมาก 819 × 360 + สองแถบ + ส่ว
   expect(g.bodyScrolls, 'ที่หายไปคือส่วนบน ซึ่งเลื่อนในตัวได้').toBe(true);
 });
 
+test('จอ 819 × 530 + แถบชนกัน + บรรทัด "หลังวันที่" — บรรทัดนั้นไม่ทับรายการและไม่ทับแถบปุ่ม (Tess #161 รอบ 2)', async ({ page }) => {
+  await page.setViewportSize({ width: 819, height: 530 });
+  await open(page, [rec({ date: day(26), note: 'เครื่องสั่น', noteBy: 'ผู้กรอก ก', fixNote: 'แจ้งช่าง', fixBy: 'หัวหน้า ข' }),
+    rec({ date: day(27), note: 'แม่พิมพ์บิ่น', noteBy: 'ผู้กรอก ก' }), rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ค' }),
+    rec({ date: day(30), note: 'รอวัตถุดิบ', noteBy: 'ผู้กรอก ง' })]);
+  await openDlg(page);
+  await page.fill('#ndFix', 'เปลี่ยนใบมีด');
+  await otherDevice(page, { note: 'เครื่องอื่นแก้เหตุผลเป็นข้อความยาวหน่อย', fixNote: 'เครื่องอื่นลงวิธีแก้ยาว ๆ ให้แถบตัดสองบรรทัด', fixBy: 'หัวหน้า ข' });
+  await expect(page.locator('#ndConflict')).toBeVisible();
+  await expect(page.locator('#ndAfter')).toBeVisible();
+  expect(await page.locator('#ndList li').count()).toBe(2);
+  const g = await page.evaluate(() => {
+    const r = el => el.getBoundingClientRect();
+    return { after: r(ndEl('ndAfter')), list: r(ndEl('ndList')), foot: r(document.querySelector('.nd-foot')) };
+  });
+  // ฉากนี้บีบประวัติลงถึงขั้นต่ำ 84px · บรรทัดนี้เคยอยู่ในกล่องประวัติ จึงล้นออกนอกกล่อง ทับแถวที่สองและขอบแถบปุ่ม
+  expect(g.after.top, 'บรรทัด "หลังวันที่" อยู่ใต้รายการ ไม่ทับ').toBeGreaterThanOrEqual(g.list.bottom - 0.5);
+  expect(g.after.bottom, 'บรรทัด "หลังวันที่" อยู่เหนือแถบปุ่ม ไม่ทับ').toBeLessThanOrEqual(g.foot.top + 0.5);
+});
+
 // ── ข้อสังเกตของ Tess บนใบ 2 (เจ้าของสั่งรวมในใบนี้) ───────────────────────────────────────
 
 test('(ก) เหตุผลยกมา เผลอพิมพ์ชื่อลงช่องผู้กรอกแต่ตั้งใจลงแค่วิธีแก้ — บอกตรงเหตุ ชี้ช่องชื่อ ลบชื่อแล้วบันทึกได้', async ({ page }) => {
