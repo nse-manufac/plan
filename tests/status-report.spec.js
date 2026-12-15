@@ -292,7 +292,8 @@ test('ข้อความตอนไม่มีการ์ดตรงก�
   expect(await empty()).toBe('ยังไม่มีใบที่ทำขั้น Assembly ครบ');
   await page.evaluate(() => { state.orders = []; });
   await pickSt(page, 'all');
-  expect(await empty()).toBe('ไม่มีใบที่ตรงกับตัวกรอง');
+  // ไม่มีตัวกรอง → ไม่ใช่ "ตรงกับตัวกรอง" (Tess #162)
+  expect(await empty()).toBe('ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน');
 });
 
 test('ในรายการการ์ดไม่มีช่องกรอก ช่องเลือก contenteditable หรือปุ่ม · กล่องวันที่ไม่รับโฟกัสและไม่ชวนกด', async ({ page }) => {
@@ -549,7 +550,8 @@ test('75 — เปลี่ยนขั้นแล้วสีหัวกา�
     card: getComputedStyle(document.querySelector('#srList .sr-top')).backgroundColor,
     day: getComputedStyle(document.querySelector('#srList .sr-d .sr-h')).backgroundColor,
     sw: getComputedStyle(document.querySelector('#view-status .sr-lg .sr-sw')).backgroundColor,
-    ink: [...document.querySelectorAll('#srList .sr-top *, #srList .sr-h')].filter(e => e.firstChild && e.firstChild.nodeType === 3)
+    // ป้าย ⚠ ต้องตรวจใหม่ (ใบ 5ข) มีพื้นเทาเข้มของตัวเอง ไม่ได้อยู่บนสีขั้น — เทส 54 คุมสีของมัน
+    ink: [...document.querySelectorAll('#srList .sr-top *, #srList .sr-h')].filter(e => e.firstChild && e.firstChild.nodeType === 3 && !e.closest('.sr-rec'))
       .map(e => getComputedStyle(e).color)
   }));
   for (const [p, hex] of [['winding', '#2a78d6'], ['trim', '#0d9488'], ['shipping', '#d6409f']]) {
@@ -725,11 +727,12 @@ test('32 · 33 — แก้รายการเดียว: เปลี่�
   expect(await ids()).toEqual(order0);
 });
 
-test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์และแก้หนึ่งรายการเร็วกว่าวาดใหม่ทั้งหมดตามเพดาน · การ์ดอื่นเป็นตัวเดิม', async ({ page }) => {
-  test.setTimeout(180000);
+/** ฉากและเพดานของเทส 34 · `withChecks` = ทุกกล่องมีแถวผู้ตรวจ (เทส 62 · ใบ 5ข) — ใบที่ i % 10 === 0 กล่องแรกต้องตรวจใหม่
+ *  คืนจำนวนครั้งที่เรียก state.dayChecks.find ระหว่างวาด (ต้องเป็น 0 — หาชื่อจากดัชนีที่สร้างครั้งเดียว) */
+async function perf34(page, withChecks) {
   await boot(page, [], []);
   await page.setViewportSize({ width: 819, height: 900 });
-  await page.evaluate(() => {
+  await page.evaluate(withChecks => {
     const t = todayISO(), os = [], rs = [], mk = (id, i) => ({ id, week: 'WK 01', poNo: 'PO-' + String(i).padStart(4, '0'), pn: 'PN-DEMO-' + i,
       subName: 'TUE-U', orderQty: 100000, orderDate: '2026-01-01', status: 'active', importedAt: '2026-01-01T00:00:00.000Z' });
     const r = (id, o, q, date) => ({ id, orderId: o, process: 'winding', qty: q, date, note: '', deviceName: 'เครื่องทดสอบ', voided: false });
@@ -739,10 +742,24 @@ test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์แล�
       else if (i < 550) rs.push(r('d' + i, 'o' + i, 100000, addDaysISO(t, -3)));
     }
     state.orders = os; state.records = rs.reverse();
-  });
+    window.__finds = 0;
+    if (!withChecks) return;
+    const cs = [], at = '2026-12-01T02:05:00.000Z';
+    for (let i = 0; i < 400; i++) for (let k = 59; k >= 0; k--) {
+      const date = addDaysISO(t, -k), qtyAt = i % 10 === 0 && k === 59 ? '999' : k % 2 ? String(10 + (i % 7)) : '';
+      cs.push({ id: `o${i}|winding|${date}`, orderId: 'o' + i, process: 'winding', date, checker: 'ผู้ตรวจสมมติ ' + (i % 3), qtyAt,
+        checkedAt: at, deviceName: 'เครื่องตรวจสมมติ', createdAt: at, updatedAt: at, voided: false, _dirty: false });
+    }
+    state.dayChecks = cs;
+    cs.find = function () { window.__finds++; return Array.prototype.find.apply(this, arguments); };
+  }, withChecks);
   await openStatus(page);
   expect(await page.locator('#srList .sr-c').count()).toBe(400);
   expect(await page.locator('#srList .sr-d').count()).toBe(24000);
+  if (withChecks) {
+    expect(await page.locator('#srList .sr-ft.ok').count()).toBe(24000 - 40);
+    expect(await page.locator('#srList .sr-ft.re').count()).toBe(40);
+  }
   /* ใบ 3ข (3-grant-r5 §8.3): เพดานสัดส่วนวัด "เวลาทำงาน" ไม่ใช่เวลานาฬิกา — ระหว่างจับเวลาแทน window.setTimeout ชั่วคราว
      ให้งานหน่วง 0 (ชุดถัดไปของ srPaint) เข้าคิวแล้ววนจนหมดในงานเดียว · หน่วงอื่นส่งต่อตัวจริง · คืนตัวจริงใน finally เสมอ
      (ไม่คืน = ตัวตั้งเวลาซิงค์ของแอปพังทั้งเทสที่เหลือ) · เวลานาฬิกาถึง aria-busy="false" กับงานยาวสุดพิมพ์ไว้อย่างเดียว (CI ไม่นิ่ง) */
@@ -777,7 +794,7 @@ test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์แล�
       restored: window.setTimeout === real, changed: card.isConnected && card.innerHTML !== html0, scrolled: scrollY - y };
   });
   const msg = `เวลาทำงาน: เย็น ${m.cold.toFixed(0)} · อุ่น ${m.warm.toFixed(0)} · แก้หนึ่ง ${m.one.toFixed(0)} ms | นาฬิกา: เฟรมแรก ${m.first.toFixed(0)} · เย็นถึงวาดครบ ${m.wall.toFixed(0)} · งานยาวสุด ${m.long.toFixed(0)} ms`;
-  console.log('[34] 24,000 กล่อง · ' + msg);
+  console.log(`[${withChecks ? '62 ทุกกล่องมีชื่อ' : '34'}] 24,000 กล่อง · ` + msg);
   expect(m.restored, 'คืน setTimeout ตัวจริงแล้ว').toBe(true);
   expect(m.busy, 'วนคิวจนหมด = วาดครบในงานเดียว').toBe('false');
   expect(m.cold, msg).toBeLessThan(5000);
@@ -787,6 +804,15 @@ test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์แล�
   expect(m.kept, 'แก้หนึ่งรายการ: ทุกการ์ดเป็นกรอบเดิม (ใบ 3ข แก้ข้างใน)').toBe(400);
   expect(m.changed, 'การ์ดที่ข้อมูลเปลี่ยนเป็นกรอบเดิมแต่เนื้อในใหม่').toBe(true);
   expect(m.scrolled, 'จอไม่เลื่อน').toBe(0);
+  return page.evaluate(() => window.__finds);
+}
+test('34 — 700 ใบ 24,000 กล่อง: รอบซิงค์และแก้หนึ่งรายการเร็วกว่าวาดใหม่ทั้งหมดตามเพดาน · การ์ดอื่นเป็นตัวเดิม', async ({ page }) => {
+  test.setTimeout(180000);
+  await perf34(page, false);
+});
+test('62 — 700 ใบทุกกล่องมีชื่อ (มีกล่องต้องตรวจใหม่ปน): เพดานเดียวกับเทส 34 ผ่าน · ไม่หาชื่อต่อกล่อง', async ({ page }) => {
+  test.setTimeout(180000);
+  expect(await perf34(page, true), 'ห้าม state.dayChecks.find() ต่อกล่อง — ใช้ srCheckIndex()').toBe(0);
 });
 
 // ── ใบ 3ข: ทยอยวาด · content-visibility (3-grant-r5 ข้อ 5 เทส 84–91) ──────────
@@ -872,7 +898,7 @@ test('86 — รอบซิงค์แทรกระหว่างทยอ�
   expect(k.got).toEqual(k.want);
   const m = await page.evaluate(() => [...document.querySelectorAll('#srList > *')].filter(el => {
     const row = srLast.byId.get(el.dataset.srKey.split('|')[1]);
-    return el.innerHTML !== srCardHtml(row, srLast.P, srLast.today, true);
+    return el.innerHTML !== srCardHtml(row, srLast.P, srLast.today, true, srCheckIndex());
   }).length);
   expect(m, 'ทุกการ์ดตรงกับข้อมูลรอบล่าสุด').toBe(0);
   expect(await page.evaluate(() => document.querySelector('#srList [data-sr-key="winding|o599"]').textContent)).toContain('7,777');
@@ -1223,4 +1249,219 @@ test('94 — "เกิน N" บนหัวการ์ดมีกล่อ�
   expect(b.left).toBe('เกิน 300');
   expect(b.boxes.map(x => x.cls), 'ครบแล้ว → เส้นเวลาจบวันสุดท้ายที่คีย์').toEqual(['', 'over', 'bad']);
   expect(b.boxes[2].over, 'วันที่ผิดหลังจุดเกินก็บอกเกินยอดสั่ง').toBe(true);
+});
+
+// ── ใบ 5ข: ชื่อผู้ตรวจบนกล่อง · ช่องลงชื่อแบบซ่อน (3-grant §12.12 เทส 53–62 · 79) ──────────
+// ชื่อผู้ตรวจและชื่อเครื่องเป็นชื่อสมมติ · ใส่ state.dayChecks ตรง ๆ (ช่องลงชื่อเปิดใบ 5ค)
+const chk = (oid, proc, date, checker, qtyAt, extra = {}) => Object.assign({ id: `${oid}|${proc}|${date}`, orderId: oid, process: proc, date,
+  checker, qtyAt, checkedAt: '2026-12-01T02:05:00.000Z', deviceName: 'เครื่องตรวจสมมติ',
+  createdAt: '2026-12-01T02:05:00.000Z', updatedAt: '2026-12-01T02:05:00.000Z', voided: false, _dirty: false }, extra);
+const setChecks = (page, c) => page.evaluate(c => { state.dayChecks = c; }, c);
+/** ส่วนล่างของทุกกล่องในการ์ดใบแรก: null = ไม่มีส่วนล่าง */
+const feet = (page, n = 1) => page.$$eval(`#srList .sr-c:nth-child(${n}) .sr-d`, ds => ds.map(d => {
+  const f = d.querySelector('.sr-ft'); return f ? f.className.replace('sr-ft ', '') + ':' + f.textContent : null; }));
+const recBadge = (page, n = 1) => page.$eval(`#srList .sr-c:nth-child(${n}) .sr-rec`, s => ({ hidden: s.hidden, disp: getComputedStyle(s).display, text: s.textContent }));
+const redraw = page => page.evaluate(() => renderStatusReport()).then(() => srSettle(page));
+
+test('53 — ชื่อขึ้นใต้ยอด "✓ ชื่อ" เมื่อยอดตรง · กล่องที่ยังไม่ตรวจไม่มีส่วนล่าง สูงเท่าเดิม · ส่วนล่างชิดล่างกล่อง', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500), order('b', 'PO-B2', 500)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  // เหตุผลยาวทำให้กล่อง 0 สูงกว่า — กล่องอื่นในแถวถูกยืดตาม ส่วนล่างต้องยังชิดล่าง
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 50, d[0]), rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน รอชิ้นส่วนจากขั้นก่อน ตามแผนเดิมของสัปดาห์' }),
+    rec('b1', 'b', 'winding', 40, d[0]), rec('b2', 'b', 'winding', 30, d[2])]]);
+  await openStatus(page);
+  const hB = () => page.$$eval('#srList .sr-c:nth-child(2) .sr-d', ds => ds.map(x => x.getBoundingClientRect().height));
+  const before = await hB();
+  await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '50'), chk('a', 'winding', d[2], 'ผู้ตรวจ ข', '')]);
+  await redraw(page);
+  expect(await feet(page)).toEqual(['ok:✓ ผู้ตรวจ ก', null, 'ok:✓ ผู้ตรวจ ข', null]);
+  expect(await feet(page, 2)).toEqual([null, null, null, null]);
+  expect(await hB(), 'การ์ดที่ไม่มีใครตรวจต้องสูงเท่าเดิม').toEqual(before);
+  const s = await page.$eval('#srList .sr-c:first-child .sr-d .sr-ft.ok', f => {
+    const ck = f.firstElementChild, b = f.parentElement.getBoundingClientRect(), r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+    return { ck: [ck.textContent, ck.getAttribute('aria-hidden'), getComputedStyle(ck).color], bg: cs.backgroundColor, size: cs.fontSize, bottom: Math.round(b.bottom - r.bottom) };
+  });
+  expect(s).toEqual({ ck: ['✓', 'true', 'rgb(22, 101, 52)'], bg: 'rgb(255, 255, 255)', size: '14px', bottom: 1 });
+  expect((await recBadge(page)).disp, 'ไม่มีวันต้องตรวจใหม่ ป้ายหัวการ์ดต้องไม่โผล่').toBe('none');
+});
+
+test('54 — ยอดเปลี่ยนหลังตรวจ: ไม่มีชื่อบนกล่อง · แถบต้องตรวจใหม่ ก่อน → หลัง พื้นเทาเข้มตัวขาว · หัวการ์ดนับวันถูก', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 140, d[0]), rec('r2', 'a', 'winding', 1300, d[1]), rec('r3', 'a', 'winding', 10, d[2])]]);
+  await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '120'), chk('a', 'winding', d[1], 'ผู้ตรวจ ข', '1250'), chk('a', 'winding', d[2], 'ผู้ตรวจ ค', '10')]);
+  await openStatus(page);
+  expect(await feet(page)).toEqual(['re:⚠ ต้องตรวจใหม่120 → 140', 're:⚠ ต้องตรวจใหม่1,250 → 1,300', 'ok:✓ ผู้ตรวจ ค', null]);   // กล่องท้าย = วันนี้
+  const st = await page.$$eval('#srList .sr-d.sr-re', ds => ds.map(x => { const f = getComputedStyle(x.querySelector('.sr-ft')), ev = x.querySelector('.sr-ev');
+    return [x.textContent.includes('ผู้ตรวจ'), f.backgroundColor, f.color, getComputedStyle(ev).display]; }));
+  expect(st).toEqual([[false, 'rgb(31, 41, 55)', 'rgb(255, 255, 255)', 'block'], [false, 'rgb(31, 41, 55)', 'rgb(255, 255, 255)', 'block']]);
+  expect(await recBadge(page)).toEqual({ hidden: false, disp: 'block', text: '⚠ ต้องตรวจใหม่ 2 วัน' });   // อยู่ใน .sr-id ที่เป็น flex
+  const rc = await page.$eval('#srList .sr-rec', s => [getComputedStyle(s).backgroundColor, getComputedStyle(s).color]);
+  expect(rc).toEqual(['rgb(31, 41, 55)', 'rgb(255, 255, 255)']);
+});
+
+test('55 — แก้ยอดกลับแล้วชื่อกลับมา · เปลี่ยนเหตุผลอย่างเดียวไม่ขึ้นป้าย · "1,250" กับ 1250 ขึ้นป้าย · "120" กับ 120 ไม่ขึ้น', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 140, d[0]), rec('r2', 'a', 'winding', '1,250', d[1]), rec('r3', 'a', 'winding', '120', d[2])]]);
+  await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '120'), chk('a', 'winding', d[1], 'ผู้ตรวจ ข', 1250), chk('a', 'winding', d[2], 'ผู้ตรวจ ค', 120)]);
+  await openStatus(page);
+  expect(await feet(page)).toEqual(['re:⚠ ต้องตรวจใหม่120 → 140', 're:⚠ ต้องตรวจใหม่1,250 → "1,250"', 'ok:✓ ผู้ตรวจ ค', null]);
+  await page.evaluate(() => { const r = state.records.find(x => x.id === 'r1'); r.qty = 120; r.note = 'เหตุผลใหม่'; });
+  await redraw(page);
+  expect((await feet(page))[0], 'แก้กลับเป็นยอดตอนตรวจ ชื่อกลับมาเอง (ข้อ 15)').toBe('ok:✓ ผู้ตรวจ ก');
+  await page.evaluate(() => { state.records.find(x => x.id === 'r3').note = 'เหตุผลอื่น'; });
+  await redraw(page);
+  expect((await feet(page))[2], 'เทียบยอดอย่างเดียว ไม่เทียบเหตุผล').toBe('ok:✓ ผู้ตรวจ ค');
+  expect((await recBadge(page)).text).toBe('⚠ ต้องตรวจใหม่ 1 วัน');
+});
+
+test('56 — รายการถูกยกเลิกหลังตรวจ: 120 → ไม่มียอด · กู้คืนแล้วชื่อกลับ · แถวผู้ตรวจที่ยกเลิกไม่ขึ้นชื่อ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 5, d[0]), rec('r2', 'a', 'winding', 120, d[1], { voided: true }), rec('r3', 'a', 'winding', 7, d[2])]]);
+  // วันที่ 3: แถวผู้ตรวจที่ยกเลิก · วันนี้: ชื่อว่าง (แก้มือบนชีต) = ยังไม่ตรวจ
+  await setChecks(page, [chk('a', 'winding', d[1], 'ผู้ตรวจ ก', '120'), chk('a', 'winding', d[2], 'ผู้ตรวจ ข', '7', { voided: true }),
+    chk('a', 'winding', await dayOf(page, 0), '  ', '')]);
+  await openStatus(page);
+  expect(await feet(page)).toEqual([null, 're:⚠ ต้องตรวจใหม่120 → ไม่มียอด', null, null]);
+  await page.evaluate(() => { state.records.find(x => x.id === 'r2').voided = false; });
+  await redraw(page);
+  expect(await feet(page)).toEqual([null, 'ok:✓ ผู้ตรวจ ก', null, null]);
+  expect(await page.locator('#srList').textContent(), 'ชื่อจากแถวที่ยกเลิกต้องไม่ขึ้นที่ไหน').not.toContain('ผู้ตรวจ ข');
+});
+
+test('57 — กล่องทุกแบบแสดงชื่อได้ (ไม่มียอด · 0 · ค่าดิบ · ส่งของ · วันที่ผิด) · วันเดียวหลายรายการ ชื่อขึ้นกล่องสุดท้ายของวัน', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const [ship] = await page.evaluate(() => [SOURCE_DELIVERY]);
+  const d = [await dayOf(page, -5), await dayOf(page, -4), await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[
+    rec('r1', 'a', 'winding', 0, d[0], { note: 'รองาน' }), rec('r3', 'a', 'winding', 'abc', d[2]),
+    rec('m2', 'a', 'winding', 20, d[3]), rec('m1', 'a', 'winding', 10, d[3]), rec('r5', 'a', 'winding', 5, 'xyz'),
+    rec('s1', 'a', 'shipping', 30, d[4], { note: ship })]]);
+  await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '0'), chk('a', 'winding', d[1], 'ผู้ตรวจ ข', ''),
+    chk('a', 'winding', d[2], 'ผู้ตรวจ ค', 'abc'), chk('a', 'winding', d[3], 'ผู้ตรวจ ง', '10 + 20'),
+    chk('a', 'winding', 'xyz', 'ผู้ตรวจ จ', '5'), chk('a', 'shipping', d[4], 'ผู้ตรวจ ฉ', '30')]);
+  await openStatus(page);
+  // d[3] มีสองกล่อง (m1 m2 เรียงตาม id) · ชื่ออยู่กล่องที่สอง · ยอดทั้งวันเทียบเป็น "10 + 20" · d[4] กับวันนี้ไม่มียอด · วันที่ผิดต่อท้าย
+  expect(await feet(page)).toEqual(['ok:✓ ผู้ตรวจ ก', 'ok:✓ ผู้ตรวจ ข', 'ok:✓ ผู้ตรวจ ค', null, 'ok:✓ ผู้ตรวจ ง', null, null, 'ok:✓ ผู้ตรวจ จ']);
+  // ยอดทั้งวันเรียงตาม id เสมอ · ค่าที่อ่านเป็นเลขได้เทียบแบบตัวเลข (' 120 ' = 120) · ค่าดิบคงรูป
+  expect(await page.evaluate(() => [srCur([{ id: 'b', qty: ' 120 ' }, { id: 'a', qty: '1,250' }]), srCur([])])).toEqual(['1,250 + 120', '']);
+  await page.evaluate(() => { state.records.find(x => x.id === 'm1').qty = 11; });
+  await redraw(page);
+  expect((await feet(page))[4]).toBe('re:⚠ ต้องตรวจใหม่"10 + 20" → "11 + 20"');
+  await pickProc(page, 'shipping');
+  await pickSt(page, 'all');
+  expect(await feet(page)).toEqual(['ok:✓ ผู้ตรวจ ฉ', null]);
+});
+
+test('58 — จอ 819: ชื่อยาว 40 ตัวตัดไม่เกิน 2 บรรทัด กล่องไม่กว้างขึ้น · แถบต้องตรวจใหม่ไม่เกิน 176 · การ์ดไม่ล้น', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000000)], []);
+  const d = [];
+  for (let n = -12; n < 0; n++) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [d.map((x, i) => rec('r' + i, 'a', 'winding', i === 1 ? 1234567 : 50, x))]);
+  const long = 'ผู้ตรวจสมมติ ชื่อยาวมาก นามสกุลยาวมาก'.padEnd(40, 'ก');
+  await setChecks(page, d.map((x, i) => chk('a', 'winding', x, i ? 'ผู้ตรวจ ข' : long, i === 1 ? '9876543' : '50')));
+  await page.setViewportSize({ width: 819, height: 900 });
+  await openStatus(page);
+  const m = await page.evaluate(() => {
+    const c = document.querySelector('.sr-c').getBoundingClientRect(), ds = [...document.querySelectorAll('.sr-c .sr-d')];
+    const lines = f => (f.getBoundingClientRect().height - 9) / parseFloat(getComputedStyle(f).lineHeight);
+    return { w: ds.map(x => Math.round(x.getBoundingClientRect().width)), nameLines: lines(ds[0].querySelector('.sr-ft')),
+      clipped: ds[0].querySelector('.sr-ft').scrollHeight > ds[0].querySelector('.sr-ft').clientHeight,
+      in: ds.every(x => x.getBoundingClientRect().right <= c.right + 0.5),
+      doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth };
+  });
+  expect(m.w[0], 'กล่องชื่อยาวกว้างเท่ากล่องปกติ').toBe(100);
+  expect(m.w.slice(2).every(w => w === 100)).toBe(true);
+  expect(m.w[1]).toBeGreaterThan(100);
+  expect(m.w[1]).toBeLessThanOrEqual(176);
+  expect(m.nameLines).toBeLessThanOrEqual(2.05);
+  expect(m.clipped, 'ชื่อ 40 ตัวยาวกว่าสองบรรทัด ต้องถูกตัด').toBe(true);
+  expect(m.in && m.doc).toBe(true);
+});
+
+test('59 — G3: ชื่อผู้ตรวจ ชื่อเครื่อง และยอดตอนตรวจที่เป็นค่าดิบ แตกกล่องและ title ไม่ได้', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  const d = [await dayOf(page, -2), await dayOf(page, -1)];
+  const x = n => `"><img src=x onerror="window.__sr5=${n}">`;
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 5, d[0]), rec('r2', 'a', 'winding', 6, d[1])]]);
+  await setChecks(page, [chk('a', 'winding', d[0], x(1), '5', { deviceName: x(2) }), chk('a', 'winding', d[1], x(3), x(4))]);
+  await openStatus(page);
+  expect(await page.locator('#view-status img').count()).toBe(0);
+  expect(await feet(page)).toEqual(['ok:✓ ' + x(1), `re:⚠ ต้องตรวจใหม่"${x(4)}" → 6`, null]);
+  const t = (await boxStyles(page)).map(b => b.title);
+  expect(t[0]).toContain(`ผู้ตรวจ ${x(1)} · `);
+  expect(t[0]).toContain(`เครื่อง ${x(2)}`);
+  expect(t[1]).toContain(`ตอนตรวจ "${x(4)}" (${x(3)} · `);
+  expect(await page.evaluate(() => window.__sr5)).toBeUndefined();
+});
+
+test('60 — บับเบิลต่อท้ายผู้ตรวจ วันเวลาท้องถิ่นถึงนาที เครื่อง (ไม่มี = —) · เขตเวลาอื่นไม่ทำวันเลื่อน', async ({ browser }) => {
+  for (const [tz, day, hm] of [['Asia/Bangkok', '2026-12-02', '01:30'], ['America/New_York', '2026-12-01', '13:30']]) {
+    const ctx = await browser.newContext({ timezoneId: tz });
+    const page = await ctx.newPage();
+    await boot(page, [order('a', 'PO-A1', 5000)], []);
+    const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+    await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 120, d[0]), rec('r2', 'a', 'winding', 140, d[1]), rec('r3', 'a', 'winding', 9, d[2])]]);
+    const at = '2026-12-01T18:30:00.000Z';
+    await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '120', { checkedAt: at }), chk('a', 'winding', d[1], 'ผู้ตรวจ ข', '120', { checkedAt: at, deviceName: '' }),
+      chk('a', 'winding', d[2], 'ผู้ตรวจ ค', '9', { checkedAt: 'ไม่ใช่เวลา', deviceName: '' })]);
+    await openStatus(page);
+    const head = await page.evaluate(x => srDay(x).head, day);
+    const t = (await boxStyles(page)).map(b => b.title);
+    expect(t[0], tz).toMatch(new RegExp(` · 120 ชิ้น · เครื่องที่คีย์ เครื่องทดสอบ · ผู้ตรวจ ผู้ตรวจ ก · ${head} ${hm} · เครื่อง เครื่องตรวจสมมติ$`));
+    expect(t[1], tz).toMatch(new RegExp(` · ยอดเปลี่ยนหลังตรวจ ต้องตรวจใหม่ · ตอนตรวจ 120 \\(ผู้ตรวจ ข · ${head} ${hm}\\) · ตอนนี้ 140$`));
+    expect(t[2], tz).toMatch(/ · ผู้ตรวจ ผู้ตรวจ ค · — · เครื่อง —$/);
+    await ctx.close();
+  }
+});
+
+test('61 — คำบนจอ ในบับเบิล และในช่องลงชื่อที่ซ่อนอยู่ ไม่มี ลายเซ็น อนุมัติ ผ่านการตรวจสอบ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 120, d[0]), rec('r2', 'a', 'winding', 140, d[1])]]);
+  await setChecks(page, [chk('a', 'winding', d[0], 'ผู้ตรวจ ก', '120'), chk('a', 'winding', d[1], 'ผู้ตรวจ ข', '120')]);
+  await openStatus(page);
+  const all = await page.evaluate(() => { const v = document.getElementById('view-status');
+    return v.textContent + [...v.querySelectorAll('[title],[placeholder],[aria-label]')].map(e => [e.title, e.placeholder, e.getAttribute('aria-label')].join(' ')).join(' '); });
+  expect(all).toContain('ต้องตรวจใหม่');
+  expect(all).toContain('ชื่อผู้ตรวจ');
+  for (const w of ['ลายเซ็น', 'อนุมัติ', 'ผ่านการตรวจสอบ']) expect(all, w).not.toContain(w);
+});
+
+test('79 — ช่องลงชื่อมีใน HTML แต่ซ่อน: hidden + display:none · Tab ไม่ตกในช่อง · กดกล่องแล้วไม่มีอะไรเปิด', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  const p = await page.$eval('#srPop', e => ({ hidden: e.hidden, disp: getComputedStyle(e).display, role: e.getAttribute('role'),
+    inList: !!e.closest('#srList'), inView: !!e.closest('#view-status'), max: e.querySelector('#srPopName').maxLength,
+    label: e.querySelector('label[for="srPopName"]').textContent, btns: [...e.querySelectorAll('button')].map(b => b.textContent) }));
+  expect(p).toEqual({ hidden: true, disp: 'none', role: 'dialog', inList: false, inView: true, max: 40, label: 'ชื่อผู้ตรวจ', btns: ['บันทึก', 'ยกเลิก'] });
+  await page.locator('#srProcBtns button').first().focus();
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement.closest('#srPop'))).toBe(false);
+  }
+  await page.locator('#srList .sr-d').first().click();
+  expect(await page.$eval('#srPop', e => e.hidden && getComputedStyle(e).display === 'none')).toBe(true);
+});
+
+test('Tess #162 — ข้อความว่าง: ทั้งหมด + ไม่มีตัวกรอง ไม่ขึ้น "ตรงกับตัวกรอง" · มีตัวกรองแล้วขึ้น', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100, { status: 'closed' })], []);
+  await openStatus(page);
+  await pickSt(page, 'all');
+  expect(await page.locator('#srList .sr-empty').innerText()).toBe('ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน');
+  await typeSearch(page, 'PO-ไม่มี');
+  expect(await page.locator('#srList .sr-empty').innerText()).toBe('ไม่มีใบที่ตรงกับตัวกรอง');
+});
+
+test('Tess #162 — พิมพ์ค้นหาแล้วสลับแท็บก่อนครบ 250 ms: #srList ไม่ค้าง aria-busy=true · กลับมาแล้วกรองตามคำค้น', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100), order('b', 'PO-B2', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04'), rec('r2', 'b', 'winding', 10, '2026-11-04')]);
+  await openStatus(page);
+  await page.fill('#srSearch', 'PO-A');
+  await page.click('.tab-btn[data-tab="daily"]');
+  await page.waitForTimeout(400);
+  expect(await page.getAttribute('#srList', 'aria-busy')).toBe('false');
+  await openStatus(page);
+  expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
 });

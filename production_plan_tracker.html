@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-15.1">
+<meta name="app-version" content="2026-12-15.4">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -251,6 +251,21 @@
   #view-status .sr-lg{display:flex;flex-wrap:wrap;gap:8px 20px;list-style:none;margin:0 0 16px;padding:0;font-size:14px;line-height:20px;color:#1f2937;} #view-status .sr-lg li{display:flex;align-items:center;gap:8px;}
   #view-status .sr-sw{flex:none;width:24px;height:16px;box-sizing:border-box;border-radius:4px;border:1px solid rgba(0,0,0,.25);background:var(--sr-day);}
   #view-status .sr-sw.zero{background:#d1d5db;} #view-status .sr-sw.gap{background:#fff;border:1px dashed #9ca3af;} #view-status .sr-sw.over{background:#b91c1c;border-color:#b91c1c;} #view-status .sr-sw.today{background:#fff;border:2px solid #1f2937;}
+  /* ชื่อผู้ตรวจ (ใบ 5ข · Mira 12.4 · 15.4) — ส่วนล่างชิดล่างกล่อง · ยังไม่ตรวจไม่มีส่วนล่างเลย (กล่องสูงเท่าเดิม)
+     ชื่อตัดไม่เกิน 2 บรรทัด กล่องไม่กว้างขึ้น · ต้องตรวจใหม่ = พื้นเทาเข้มตัวขาว (ไม่ใช่ส้ม) · กล่องที่มีแถบนี้ขยายได้ถึง 176 แบบกล่อง 0 */
+  #view-status .sr-ft{margin-top:auto;padding:4px 8px;font-size:14px;line-height:20px;background:#fff;border-top:1px solid rgba(0,0,0,.12);}
+  #view-status .sr-ft.ok{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:#1f2937;} #view-status .sr-ft.ok > span{color:#166534;font-weight:600;}
+  #view-status .sr-ft.re{display:block;background:#1f2937;color:#fff;font-weight:600;white-space:nowrap;border-top-color:#1f2937;}
+  #view-status .sr-ev{display:block;font-weight:400;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+  #view-status .sr-d.sr-re{width:auto;min-width:100px;max-width:176px;}
+  #view-status .sr-rec{display:inline-block;align-self:center;padding:2px 8px;border-radius:4px;background:#1f2937;color:#fff;font-size:14px;line-height:20px;white-space:nowrap;}
+  #view-status .sr-rec[hidden]{display:none;}
+  /* ช่องลงชื่อผู้ตรวจ (Mira 14.5) — ใบ 5ข มีแต่ซ่อน เปิดได้ใบ 5ค · 🚨 ห้ามถอด #srPop[hidden] — กฎ display ชนะ [hidden] ช่องจะโผล่ค้างพร้อมปุ่มตาย */
+  #srPop{position:absolute;z-index:30;width:280px;box-sizing:border-box;padding:16px;background:#fff;border:1px solid #c9d0da;border-radius:12px;box-shadow:0 8px 24px rgba(15,23,42,.14);font-size:14px;line-height:20px;color:#1f2937;}
+  #srPop[hidden]{display:none;}
+  #srPopH{display:flex;flex-wrap:wrap;gap:0 12px;color:#374151;} #srPopV{font-size:16px;font-weight:600;line-height:24px;margin:4px 0 12px;font-variant-numeric:tabular-nums;}
+  #srPop label{display:block;font-weight:600;color:#374151;margin-bottom:4px;} #srPop input{width:100%;box-sizing:border-box;font-size:16px;padding:8px 12px;}
+  #srPop .sr-pb{display:flex;gap:8px;margin-top:12px;} #srPopM{margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb;color:#374151;} #srPopM:empty{display:none;}
   #view-status .sr-sw.bad{background:repeating-linear-gradient(135deg,#fecaca 0 3px,#f87171 3px 6px);border:1px dashed #b91c1c;}
   #dayTable tfoot td{font-weight:700;background:var(--gray-light);position:sticky;bottom:0;z-index:1;}
   #entryTable .ship-today{font-size:19px;font-weight:700;width:130px;display:inline-block;
@@ -807,6 +822,9 @@
     <ul class="sr-lg" aria-label="ความหมายของสีหัววันที่"><li><span class="sr-sw" aria-hidden="true"></span>ผลิตได้</li><li><span class="sr-sw zero" aria-hidden="true"></span>คีย์ไว้ว่าผลิต 0</li>
       <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านไม่ได้ / วันที่ผิด</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li></ul>
     <div id="srList"></div>
+    <div id="srPop" role="dialog" aria-label="ลงชื่อผู้ตรวจ" hidden><div id="srPopH"></div><div id="srPopV"></div>
+      <label for="srPopName">ชื่อผู้ตรวจ</label><input id="srPopName" type="text" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ">
+      <div class="sr-pb"><button type="button" class="btn primary" id="srPopSave">บันทึก</button><button type="button" class="btn" id="srPopCancel">ยกเลิก</button></div><div id="srPopM"></div></div>
   </div>
 </section>
 
@@ -1310,7 +1328,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-15.1"></script>
-<script src="app.js?v=2026-12-15.1"></script>
+<script src="core/dates.js?v=2026-12-15.4"></script>
+<script src="app.js?v=2026-12-15.4"></script>
 </body>
 </html>

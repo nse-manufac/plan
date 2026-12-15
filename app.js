@@ -345,7 +345,9 @@ const SYNC_DATE_COLS = {
   Orders: ['orderDate','planWinding','planAssembly','planSupport','planInspection'],
   Records: ['date'],
   DeliveryNotes: ['date'],
-  DeliveryLog: ['date']
+  DeliveryLog: ['date'],
+  // 🚨 checkedAt เป็น timestamp ห้ามอยู่ที่นี่ (C1) — ถูกตัดเหลือวันแล้วเวลาลงชื่อหาย · หากล่องด้วย id เท่านั้น ห้ามประกอบจาก date
+  DayChecks: ['date']
 };
 // ชื่อเดิมอ้างจากรายการเดียวข้างบน ไม่ใช่ประกาศซ้ำ — มีที่เดียวจึงหลุดจากกันไม่ได้
 const ORDER_DATE_FIELDS = SYNC_DATE_COLS.Orders;
@@ -443,6 +445,8 @@ function defaultState(){
     deltaWip:[],
     // log การออกใบส่งสินค้า — ซิงค์ข้ามเครื่อง ต่างจาก importHistory ที่เป็นของเครื่องใครเครื่องมัน
     deliveryLog:[],
+    // ชื่อผู้ตรวจรายวัน (ใบ 5ก · 13 ธ.ค. 2569) — แถวละกล่อง id = orderId|process|date · ชีต DayChecks
+    dayChecks:[],
     importHistory:[]
   };
 }
@@ -461,6 +465,7 @@ function loadState(raw){   // raw = ข้อความ JSON จาก Indexed
       deliveryNotes: Array.isArray(parsed.deliveryNotes)? parsed.deliveryNotes : [],
       deltaWip: Array.isArray(parsed.deltaWip)? parsed.deltaWip : [],
       deliveryLog: Array.isArray(parsed.deliveryLog)? parsed.deliveryLog : [],
+      dayChecks: Array.isArray(parsed.dayChecks)? parsed.dayChecks : [],
       importHistory: Array.isArray(parsed.importHistory)? parsed.importHistory : []
     });
   }catch(e){ console.error('loadState failed', e); return defaultState(); }
@@ -638,6 +643,7 @@ function prepareState(){
   state.deliveryNotes.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
   state.deltaWip.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
   state.deliveryLog.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
+  state.dayChecks.forEach(d=>{ if(d._dirty===undefined) d._dirty=true; });
 
   const unshifted = unshiftShiftedOrders(state.orders);
 
@@ -648,6 +654,7 @@ function prepareState(){
   state.records.forEach(r=>{ if(normalizeRowDates(r, RECORD_DATE_FIELDS)){ r._dirty = true; fixed++; } });
   state.deliveryNotes.forEach(d=>{ if(normalizeRowDates(d, DELIVERY_DATE_FIELDS)){ d._dirty = true; fixed++; } });
   state.deliveryLog.forEach(d=>{ if(normalizeRowDates(d, SYNC_DATE_COLS.DeliveryLog)){ d._dirty = true; fixed++; } });
+  state.dayChecks.forEach(d=>{ if(normalizeRowDates(d, SYNC_DATE_COLS.DayChecks)){ d._dirty = true; fixed++; } });
   if(fixed) console.info(`ซ่อมวันที่ที่เพี้ยนจากการซิงค์ ${fixed} รายการ`);
   if(fixed || unshifted) saveState();
 }
@@ -709,7 +716,7 @@ function defaultSyncCfg(){
    *    (ไม่ถึงกับข้อมูลหาย เพราะ since ที่เป็น undefined ทำให้ดึงมาทั้งตาราง
    *     แต่เป็นความไม่ตรงกันที่ไม่มีอะไรฟ้อง) · มีเทสคุมไว้แล้วใน gs-server.spec.js */
   return {url:'', token:'', auto:true, lastPullOrders:'', lastPullRecords:'', lastPullDeliveryNotes:'', lastPullDeliveryLog:'',
-          lastPullDeltaWip:'', lastOkAt:'', state:'off', error:''};
+          lastPullDeltaWip:'', lastPullDayChecks:'', lastOkAt:'', state:'off', error:''};
 }
 function loadSyncCfg(){
   try{
@@ -769,7 +776,10 @@ const SYNC_COLS = {
   // log การออกใบส่งสินค้า — หนึ่งแถว = หนึ่งครั้งที่กดออกใบสำเร็จ (เจ้าของสั่ง 10 ต.ค. 2026)
   // no (เลขที่ใบ) คิดจากหน่วย+วัน จึงซ้ำได้เมื่อออกใบเดิมซ้ำ — กุญแจของแถวคือ id
   DeliveryLog: ['id','no','date','unit','week','groups','lines','qty',
-                'deviceName','createdAt','updatedAt','voided']
+                'deviceName','createdAt','updatedAt','voided'],
+  // ชื่อผู้ตรวจรายวัน (ใบ 5ก) — เหตุผลของแต่ละคอลัมน์อยู่ที่ DAYCHECK_COLS ใน google-apps-script.gs ที่เดียว
+  DayChecks: ['id','orderId','process','date','checker','qtyAt','checkedAt',
+              'deviceName','createdAt','updatedAt','voided']
 };
 
 /** เอาเฉพาะคอลัมน์ที่ประกาศไว้ขึ้นไป — ฟิลด์ภายในเครื่องอย่าง _dirty ไม่ถูกส่ง (D2) */
@@ -835,7 +845,8 @@ function renderSyncBadge(){
                 + state.records.filter(r=>r._dirty).length
                 + state.deliveryNotes.filter(d=>d._dirty).length
                 + state.deltaWip.filter(d=>d._dirty).length
-                + state.deliveryLog.filter(d=>d._dirty).length;
+                + state.deliveryLog.filter(d=>d._dirty).length
+                + state.dayChecks.filter(d=>d._dirty).length;
   let cls='', text='';
   if(!syncCfg.url){ text = 'ยังไม่เชื่อมต่อ'; }
   else if(syncCfg.state==='busy'){ cls='busy'; text = 'กำลังซิงค์...'; }
@@ -938,6 +949,23 @@ async function doSync(silent = true){
       console.warn('ซิงค์ log ใบส่งสินค้าไม่สำเร็จ — เซิร์ฟเวอร์อาจยังไม่ได้ re-deploy', e.message);
     }
 
+    // ── ชื่อผู้ตรวจรายวัน (ใบ 5ก) ─────────────────────────────────
+    // แยก try/catch เหตุผลเดียวกับข้างบน — Apps Script ที่ยังไม่ redeploy ตอบ "ไม่รู้จักตาราง"
+    // ชื่อค้าง _dirty ขึ้น "รอส่ง" ไม่หาย ตารางอื่นซิงค์ครบ (3-grant §12.7)
+    let rc = {added:0, updated:0};
+    try{
+      const dirtyChk = state.dayChecks.filter(d=>d._dirty);
+      if(dirtyChk.length){
+        const res = await gsApi('pushRows', {table:'DayChecks', rows: dirtyChk.map(r=>cleanForPush(r, 'DayChecks'))});
+        dirtyChk.forEach(d=>{ d._dirty=false; if(res.serverTime) d.updatedAt=res.serverTime; });
+      }
+      const pulledChk = await gsApi('pullRows', {table:'DayChecks', since: syncCfg.lastPullDayChecks});
+      rc = mergeRowsInto(state.dayChecks, pulledChk.rows||[], SYNC_DATE_COLS.DayChecks, serverWins);
+      syncCfg.lastPullDayChecks = pulledChk.serverTime;
+    }catch(e){
+      console.warn('ซิงค์ชื่อผู้ตรวจไม่สำเร็จ — เซิร์ฟเวอร์อาจยังไม่ได้ re-deploy', e.message);
+    }
+
     const pulledOrders = await gsApi('pullRows', {table:'Orders', since: syncCfg.lastPullOrders});
     const ro = mergeRowsInto(state.orders, pulledOrders.rows||[], ORDER_DATE_FIELDS, serverWins);
     // แถวที่เพิ่งดึงลงมาอาจเป็นแถวที่คอลัมน์เลื่อน — คลายให้ตรงนี้ด้วย ไม่ใช่รอให้คนรีโหลดหน้า
@@ -961,7 +989,7 @@ async function doSync(silent = true){
     saveState(); saveSyncCfg();
     syncCfg.state = 'ok'; syncCfg.lastOkAt = new Date().toISOString();
     renderSyncBadge();
-    const pulledCount = ro.added+ro.updated+rr.added+rr.updated+rd.added+rd.updated+rw.added+rw.updated+rl.added+rl.updated;
+    const pulledCount = ro.added+ro.updated+rr.added+rr.updated+rd.added+rd.updated+rw.added+rw.updated+rl.added+rl.updated+rc.added+rc.updated;
     if(pulledCount > 0 || processesChanged) renderAll();
     if(!silent) toast(`ซิงค์แล้ว · รับมา ${pulledCount}`
       + (heldOrders.length ? ` · ⚠️ ไม่ส่ง ${heldOrders.length} ใบที่วันที่ผิด — นำเข้าไฟล์แผนที่ถูกทับ` : ''));
@@ -3716,7 +3744,7 @@ function renderDayTable(){
 
 /* ---------- Render: สถานะการผลิตรายขั้น ----------
  *
- * แทนใบกระดาษ Status Report (เจ้าของสั่ง 12–13 ธ.ค. 2569) · ใบนี้มีแค่ตัวคิด ยังไม่มีจอเรียกใช้
+ * แทนใบกระดาษ Status Report (เจ้าของสั่ง 12–13 ธ.ค. 2569) · จออยู่ใน #view-status (ใบ 2–4) · ชื่อผู้ตรวจบนกล่อง (ใบ 5ข) · ลงชื่อบนจอมาใบ 5ค
  * ยอดอ่านอย่างเดียว · ยอดรวมของการ์ดเอาจาก `buildCumMap()` ตัวเดียวกับหน้าอื่น **ห้ามบวกชุดที่สอง**
  * ทุกวันเป็นกล่องแยก รวมอาทิตย์ ไม่รวบ · ยอด 0 เป็นกล่อง · ใบที่ยังไม่ครบวิ่งถึงวันนี้ (ข้อ 12) */
 
@@ -3790,7 +3818,34 @@ function srTimeline(row, today){
   return out;
 }
 
-/* วาดหน้าและการ์ด — ใบ 2 โครง · ใบ 3 สี บับเบิล ความเร็ว · ใบ 4 ปุ่มแท็บ + ตัวกรอง · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
+/* ชื่อผู้ตรวจบนกล่อง (ใบ 5ข · 3-grant §12.10) — กุญแจ `orderId|ขั้น|วันที่ดิบของกล่อง` แบบ saveDayCheck */
+/** ยอดทั้งวันเป็นข้อความ — `list` = รายการไม่ยกเลิก ยอดไม่ว่าง ของใบ+ขั้น+วันนั้น · ไม่มี → ''
+ *  เรียงตาม id ต่อด้วย ' + ' · เทียบยอดอย่างเดียว ไม่เทียบเหตุผล · '120' = 120 · '1,250' ≠ 1250 (ค่าดิบคงรูป) */
+function srCur(list){
+  return (list.length < 2 ? list : list.slice().sort((a,b)=> cmpText(a.id, b.id)))
+    .map(r=>{ const n = Number(r.qty); return Number.isNaN(n) ? String(r.qty) : String(n); }).join(' + ');
+}
+/** ยอดตอนตรวจ/ตอนนี้บนจอ: '' → ไม่มียอด · อ่านเป็นเลขไม่ได้ → ใส่ "" ให้เห็นว่าเป็นค่าดิบ */
+function srFv(s){ return s === '' ? 'ไม่มียอด' : Number.isNaN(Number(s)) ? `"${s}"` : numFmt(Number(s)); }
+/** เวลาลงชื่อเป็นเวลาท้องถิ่นถึงนาที · วันจาก localDayOf() 🚫 ห้าม iso.slice(0,10) — เป็นวัน UTC (C1) · อ่านไม่ได้ → — */
+function srWhen(iso){
+  const t = new Date(String(iso == null ? '' : iso)), d = localDayOf(iso), p = n=> String(n).padStart(2, '0');
+  return isNaN(t.getTime()) || !/^\d{4}-\d{2}-\d{2}$/.test(d) ? '—' : srDay(d).head + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
+}
+/** id → แถวผู้ตรวจ (ข้ามแถวที่ยกเลิก) · สร้างครั้งเดียวต่อรอบวาด 🚨 ห้าม state.dayChecks.find() ต่อกล่อง (เทส 62) */
+function srCheckIndex(){
+  const m = new Map();
+  for(const c of state.dayChecks) if(!c.voided) m.set(String(c.id), c);
+  return m;
+}
+/** none = ยังไม่มีใครลง · ok = ยอดตอนนี้เท่ายอดตอนตรวจ · re = ยอดเปลี่ยนหลังตรวจ (ชื่อไม่ขึ้นบนกล่อง)
+ *  เทียบเป็นข้อความเสมอ — qtyAt ที่ซิงค์มาเป็น number ได้ (CLAUDE.md dayChecks) · ชื่อว่าง (แก้มือบนชีต) = ยังไม่ตรวจ */
+function srCheckOf(key, cur, idx){
+  const c = idx.get(key), at = c ? String(c.qtyAt == null ? '' : c.qtyAt) : '';
+  return !c || !String(c.checker == null ? '' : c.checker).trim() ? {st: 'none'} : {st: at === cur ? 'ok' : 're', c, at, cur};
+}
+
+/* วาดหน้าและการ์ด — ใบ 2 โครง · ใบ 3 สี บับเบิล ความเร็ว · ใบ 4 ปุ่มแท็บ + ตัวกรอง · ใบ 5ข ชื่อผู้ตรวจ · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
  * (เจ้าของไม่รับปุ่มที่กดแล้วไม่มีอะไรเกิด) · ทุกค่าจากข้อมูลผ่าน escapeHtml (G3) */
 /** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
 let srProc = null, srStatus = 'doing';
@@ -3838,13 +3893,15 @@ function renderStatusReport(){
   const box = document.getElementById('srList');
   if(!rows.length){
     // มีตัวกรองค้าง → คำเดียวทุกสถานะ ไม่งั้น "ไม่มีใบที่กำลังทำขั้น X" อ่านผิดว่าโรงงานไม่มีงาน
-    const h = `<div class="sr-empty">${escapeHtml(q || wk || sub || srStatus === 'all' ? 'ไม่มีใบที่ตรงกับตัวกรอง'
-      : {doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว', done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ'}[srStatus])}</div>`;
+    // ทั้งหมด + ไม่มีตัวกรอง = ไม่มีใบที่ยังไม่ปิดเลย ใช้คำเดียวกับตารางว่างของหน้าอื่น (emptyRow · Tess #162)
+    const h = `<div class="sr-empty">${escapeHtml(q || wk || sub ? 'ไม่มีใบที่ตรงกับตัวกรอง'
+      : {doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว', done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ',
+        all:'ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน'}[srStatus])}</div>`;
     ++srGen; if(srMemo.get(box) !== h){ box.innerHTML = h; srMemo.set(box, h); }
     return box.setAttribute('aria-busy', 'false');
   }
   srMemo.delete(box);
-  srPaint(box, rows, P, today, Math.max(1, Math.floor(listW / SR_BOXW)), !sub);   // Sub-Name บนการ์ดเฉพาะตอนกรองเป็นทั้งหมด (ข้อ 22)
+  srPaint(box, rows, P, today, Math.max(1, Math.floor(listW / SR_BOXW)), !sub, srCheckIndex());   // Sub-Name บนการ์ดเฉพาะตอนกรองเป็นทั้งหมด (ข้อ 22)
 }
 
 /** วาดการ์ดแบบทยอย + แก้ในที่ (ข้อ 28 · 3-grant-r5) — ชุดแรกทันที แต่ละชุดวาดจนครบงบ SR_SLICE ms แล้วพักด้วย setTimeout
@@ -3855,7 +3912,7 @@ function renderStatusReport(){
  *  ค่าเดาความสูงตั้งครั้งเดียวตอนสร้างกรอบ ตัวเลขล้วน · ห้ามตั้งทับทีหลัง (`auto` จำความสูงจริงไว้แล้ว)
  *  aria-busy="true" = ยังวาดไม่ครบ (โปรแกรมอ่านหน้าจอ · เทสรอด้วย srSettle) · ทุกชุดเลิกเองถ้ามีรอบใหม่หรือออกจากแท็บ
  *  (กลับเข้าแท็บ = ตัวจับปุ่มแท็บเริ่มรอบใหม่) · การ์ดที่วาดพังเป็นการ์ดบอกเหตุ .sr-err แล้ววาดใบถัดไปต่อ — ไม่หายเงียบ (Tess #160 ข้อ 3) */
-function srPaint(box, rows, P, today, perRow, showSub){
+function srPaint(box, rows, P, today, perRow, showSub, idx){
   const gen = ++srGen, view = document.getElementById('view-status'), keyOf = r=> srProc + '|' + r.o.id;
   const want = new Set(rows.map(keyOf)), have = new Map();
   for(const el of [...box.children]){ const k = el.dataset.srKey; if(k == null || !want.has(k) || have.has(k)) el.remove(); else have.set(k, el); }
@@ -3866,7 +3923,7 @@ function srPaint(box, rows, P, today, perRow, showSub){
     for(const t0 = performance.now(); i < rows.length && performance.now() - t0 < SR_SLICE; i++){   // ใบแรกของชุดผ่านเสมอ (เพิ่งจับเวลา)
       const r = rows[i], k = keyOf(r);
       let html;
-      try{ html = srCardHtml(r, P, today, showSub); }
+      try{ html = srCardHtml(r, P, today, showSub, idx); }
       catch(e){ console.error('แท็บสถานะ: วาดการ์ดไม่ได้', r.o.id, e); r.nBox = 0;
         html = `<div class="sr-top"><div class="sr-id"><span class="sr-tv">PO: ${escapeHtml(r.o.poNo)}</span><span class="sr-tv">P/N: ${escapeHtml(r.o.pn)}</span></div></div>`
           + '<div class="sr-body sr-err">แสดงใบนี้ไม่ได้ — ข้อมูลบางช่องผิดรูป แจ้งผู้ดูแล</div>'; }
@@ -3886,8 +3943,9 @@ function srPaint(box, rows, P, today, perRow, showSub){
   step();
 }
 
-/** เนื้อในการ์ดหนึ่งใบ (กรอบ <article> อยู่ที่ srPaint) · ตั้ง `row.nBox` = จำนวนกล่อง · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4) */
-function srCardHtml(row, P, today, showSub){
+/** เนื้อในการ์ดหนึ่งใบ (กรอบ <article> อยู่ที่ srPaint) · ตั้ง `row.nBox` = จำนวนกล่อง · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4)
+ *  `idx` = srCheckIndex() ของรอบวาดนี้ */
+function srCardHtml(row, P, today, showSub, idx){
   const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim(), dash = '<b class="sr-none">—</b>';
   // คงเหลือคิดตอนวาด (srRows ไม่คืน) · ห้ามครอบที่ 0 — ยอดเกินต้องเห็นเป็นตัวเลข (หลักเดียวกับ fgRows)
   const left = row.oq == null ? null : row.oq - row.tot;
@@ -3895,10 +3953,19 @@ function srCardHtml(row, P, today, showSub){
   const ids = [['PO: ', o.poNo], ['P/N: ', o.pn]].concat(showSub ? [['', o.subName]] : [], [['', o.week]])
     .map(([l,v])=> [l, String(v == null ? '' : v)]).filter(([l,v])=> l || v.trim());   // ค่าว่างไม่วาด span (ช่องเปล่า 48 px · Tess #157)
   /* วันที่ผิดต่อท้ายสุด · ห้ามส่งเข้า srDay — srDay('abc') คืน "จ. -" ดูเป็นวันจริงที่อ่านไม่ออก (Tess 3) */
-  const its = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))), boxes = its.map(it=> srBoxHtml(it, row, run, today)).join('');
+  const its = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))), day = new Map(), dOf = it=> it.d || String(it.r.date == null ? '' : it.r.date);
+  // วันเดียวหลายรายการ: ยอดทั้งวันเทียบกับยอดตอนตรวจ · ชื่อ/แถบอยู่ที่กล่องสุดท้ายของวันนั้นกล่องเดียว (§12.10)
+  its.forEach((it, i)=>{ const g = day.get(dOf(it)) || day.set(dOf(it), {last: 0, list: []}).get(dOf(it)); g.last = i; if(it.r) g.list.push(it.r); });
+  let re = 0;
+  const boxes = its.map((it, i)=>{
+    const d = dOf(it), g = day.get(d), chk = g.last === i ? srCheckOf(row.o.id + '|' + srProc + '|' + d, srCur(g.list), idx) : null;
+    if(chk && chk.st === 're') re++;
+    return srBoxHtml(it, row, run, today, chk);
+  }).join('');
   row.nBox = its.length;
   return `<div class="sr-top"><div class="sr-id">`
-    + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(v)}</span>`).join('') + `</div>`
+    + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(v)}</span>`).join('')
+    + `<span class="sr-rec"${re ? '' : ' hidden=""'}>⚠ ต้องตรวจใหม่ ${numFmt(re)} วัน</span></div>`
     + `<div class="sr-nums"><div class="sr-k"><small>ยอดสั่ง</small>${row.oq == null ? `<b class="sr-none" title="${escapeHtml(raw
       ? `ยอดสั่งในข้อมูลคือ "${raw}" อ่านเป็นตัวเลขไม่ได้` : 'ไม่มียอดสั่งในข้อมูล')}">—</b>` : `<b>${numFmt(row.oq)}</b>`}</div>`
     // ติดลบโชว์เลขจริง (Tess 4) — ไม่ใช่ "—" ซึ่งแปลว่าไม่มีรายการ
@@ -3912,7 +3979,7 @@ function srCardHtml(row, P, today, showSub){
 /** กล่องหนึ่งวัน (`it.d` ว่าง = รายการวันที่ผิด) · "วันนี้" ซ้อนได้ทุกแบบ
  * `run.sum` สะสมเฉพาะยอดที่อ่านเป็นตัวเลขได้และไม่ใช่ 0 · วันที่ผิดต่อท้ายสุดจึงสะสมหลังกล่องปกติทั้งหมด (ฐานเดียวกับหัว "เกิน N" · Tess #158) · ใบที่ยอดสั่งว่างหรืออ่านไม่ได้ (`row.oq == null`) ไม่สะสมเลย
  * เพราะ `+=` อยู่หลัง `&&` (short-circuit) · ใช้ตัดสินหัวแดง "เกินยอดสั่ง" อย่างเดียว ไม่ใช่ยอดรวมบนการ์ด */
-function srBoxHtml(it, row, run, today){
+function srBoxHtml(it, row, run, today, chk){
   const r = it.r, q = r ? Number(r.qty) : NaN, d = it.d || String(r.date == null ? '' : r.date);
   const note = r ? String(r.note == null ? '' : r.note).trim() : '', head = it.d ? srDay(it.d).head : 'วันที่ผิด';
   const who = note === SOURCE_DELIVERY ? SOURCE_DELIVERY : note === SOURCE_SHIP_IMPORT ? 'นำเข้าจากไฟล์ใบส่งงาน (ยอดเก่า)'
@@ -3937,9 +4004,37 @@ function srBoxHtml(it, row, run, today){
     body = `<b class="sr-q">${numFmt(q)}</b>${over ? '<small class="sr-t">เกินยอดสั่ง</small>' : ''}`;
     tip += ` · ${numFmt(q)} ชิ้น · ${who}${over ? ' · ยอดสะสมถึง' + (it.d ? 'วันนี้ ' : 'รายการนี้ ') + numFmt(run.sum) + ' เกินยอดสั่ง' : ''}`;
   }
+  // ส่วนล่าง = การตรวจ (Mira 12.4) · ยังไม่ตรวจไม่มีส่วนล่างเลย กล่องสูงเท่าเดิม · ชื่อ/ค่าดิบผ่าน escapeHtml (G3)
+  let ft = '';
+  if(chk && chk.st === 'ok'){
+    ft = `<span class="sr-ft ok"><span aria-hidden="true">✓</span> ${escapeHtml(String(chk.c.checker))}</span>`;
+    tip += ` · ผู้ตรวจ ${chk.c.checker} · ${srWhen(chk.c.checkedAt)} · เครื่อง ${chk.c.deviceName || '—'}`;
+  } else if(chk && chk.st === 're'){
+    cls += ' sr-re'; ft = `<span class="sr-ft re">⚠ ต้องตรวจใหม่<span class="sr-ev">${escapeHtml(srFv(chk.at) + ' → ' + srFv(chk.cur))}</span></span>`;
+    tip += ` · ยอดเปลี่ยนหลังตรวจ ต้องตรวจใหม่ · ตอนตรวจ ${srFv(chk.at)} (${chk.c.checker} · ${srWhen(chk.c.checkedAt)}) · ตอนนี้ ${srFv(chk.cur)}`;
+  }
   const now = it.d === today, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(d)}</small>`;
   return `<div class="sr-d${cls}${now ? ' today' : ''}" data-d="${escapeHtml(d)}" title="${escapeHtml(tip)}">`
-    + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}</div>`;
+    + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}${ft}</div>`;
+}
+
+/** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ⚠️ ยังไม่มีผู้เรียกบนจอ: ช่องลงชื่อ #srPop มีแล้วแต่ซ่อน ผูกใบ 5ค
+ *  คิด id = `orderId|process|date` เอง (date = วันที่ดิบของกล่อง รวมกล่องวันที่ผิด) — 🚨 หาแถวด้วย id เท่านั้น ห้ามประกอบจากช่อง date
+ *  ด่านอยู่ที่นี่แบบ saveEntryNote (Tess #163): ชื่อยุบเว้นวรรค ตัดหัวท้าย ตัดที่ NAME_MAX · ว่าง → ไม่เขียน {ok:false, why:'noName'}
+ *  qtyAt = ยอดตอนตรวจ (ผู้เรียกส่ง srCur() ของวันนั้น) เก็บเป็นข้อความเสมอ
+ *  พิมพ์ทับไม่เก็บชื่อเดิม — เจ้าของเลือก 13 ธ.ค. 2569 (3ก) · สองเครื่องลงกล่องเดียวกัน ที่ส่งถึงชีตทีหลังชนะ (2ก)
+ *  🚫 ห้าม splice แถว (B1) · id/createdAt คงเดิม (B4) · deviceName ทับทุกครั้ง (ต่างจาก Records)
+ *  🚨 ไม่เรียก renderAll() — จอแก้เฉพาะกล่องนั้นเอง (3-grant §12.10 ข้อ 5ค-4) */
+function saveDayCheck(oid, proc, date, name, qtyAt){
+  const who = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+  if(!who) return {ok: false, why: 'noName'};
+  const key = `${oid}|${proc}|${date}`, now = new Date().toISOString(), row = state.dayChecks.find(d=> d.id === key);
+  const v = {checker: who, qtyAt: String(qtyAt == null ? '' : qtyAt), checkedAt: now, deviceName: state.deviceName || '',
+    voided: false, updatedAt: now, _dirty: true};
+  if(row) Object.assign(row, v);
+  else state.dayChecks.push(Object.assign({id: key, orderId: oid, process: proc, date, createdAt: now}, v));
+  saveState(); renderSyncBadge(); doSync();
+  return {ok: true};
 }
 
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------
@@ -7279,7 +7374,10 @@ document.getElementById('srProcBtns').addEventListener('click', e=>{ const b = e
 document.getElementById('srStatus').addEventListener('click', e=>{ const b = e.target.closest('button[data-st]'); if(b){ srStatus = b.dataset.st; renderStatusReport(); } });
 // ตัวกรองแท็บสถานะ: ค่าอยู่ในช่องเท่านั้น ไม่เก็บลง state (E1–E4) · ค้นหารอหยุดพิมพ์ 250 ms ก่อนวาด (ทุกรอบคิดทั้งรายการ)
 let srTyping = 0;
-document.getElementById('srSearch').addEventListener('input', ()=>{ clearTimeout(srTyping); srTyping = setTimeout(renderStatusReport, 250); });
+/* ⚠️ ออกจากแท็บก่อนครบ 250 ms ห้ามวาด — srPaint ตั้ง aria-busy=true แล้วเลิกทันทีเพราะแท็บไม่ active จึงค้าง true (Tess #162)
+   ไม่เสียอะไร: กลับเข้าแท็บ ตัวจับปุ่มแท็บวาดใหม่ด้วยคำค้นในช่องเสมอ */
+document.getElementById('srSearch').addEventListener('input', ()=>{ clearTimeout(srTyping);
+  srTyping = setTimeout(()=>{ if(document.getElementById('view-status').classList.contains('active')) renderStatusReport(); }, 250); });
 ['srWeek', 'srSub'].forEach(id=> document.getElementById(id).addEventListener('change', renderStatusReport));
 ['dayDate','daySearch','dayWeekFilter','daySubFilter','dayShowAll'].forEach(id=>{
   const el = document.getElementById(id);
