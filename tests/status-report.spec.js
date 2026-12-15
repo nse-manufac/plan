@@ -1747,3 +1747,114 @@ test('กดกล่องที่เปิดช่องอยู่ซ้�
   expect(await page.locator('#srList .sr-c').first().textContent()).toContain('999');
   expect(await focusIs(page), 'การ์ดถูกวาดใหม่ โฟกัสต้องกลับกล่องเดิม').toBe('box:0');
 });
+
+// ── ใบ 5ง: เก็บงานจาก Tess #165 ──────────────────────────────────────────
+
+test('5ง ข้อ 1 — วันเดียวหลายรายการ: กดอีกกล่องของวันเดียวกันขณะช่องเปิด = บันทึกช่องเดิมแล้วเปิดช่องกล่องใหม่ ไม่ปิดเงียบ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 50, d[0]), rec('r2', 'a', 'winding', 30, d[0]),
+    rec('r3', 'a', 'winding', 10, d[1])]]);
+  await openStatus(page);
+  expect((await page.$$eval('#srList .sr-d', ds => ds.map(x => x.dataset.d))).slice(0, 2), 'สองกล่องแรกเป็นวันเดียวกัน').toEqual([d[0], d[0]]);
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก');
+  await box(page, 1).click();
+  const st = await popState(page);
+  expect(st.open, 'ช่องของกล่องใหม่ต้องเปิด').toBe(true);
+  expect(st.name, 'ชื่อที่เพิ่งบันทึกขึ้นในช่องของกล่องใหม่').toBe('ผู้ตรวจ ก');
+  expect(await focusIs(page)).toBe('srPopName');
+  expect([await box(page, 0).getAttribute('aria-expanded'), await box(page, 1).getAttribute('aria-expanded')]).toEqual(['false', 'true']);
+  const [b, p] = [await box(page, 1).boundingBox(), await page.locator('#srPop').boundingBox()];
+  expect(Math.abs(p.x - b.x), 'ช่องอยู่ใต้กล่องใหม่').toBeLessThanOrEqual(1);
+  const rows = await page.evaluate(() => state.dayChecks.map(r => [r.id, r.checker, r.qtyAt]));
+  expect(rows).toEqual([[`a|winding|${d[0]}`, 'ผู้ตรวจ ก', '50 + 30']]);
+  expect((await feet(page)).slice(0, 2), 'ชื่ออยู่กล่องสุดท้ายของวัน').toEqual([null, 'ok:✓ ผู้ตรวจ ก']);
+  // กดกล่องที่เปิดอยู่ (element เดิม) ซ้ำ = ปิด ไม่เปิดซ้ำ
+  await box(page, 1).click();
+  await page.waitForTimeout(50);
+  expect((await popState(page)).open).toBe(false);
+  expect(await focusIs(page)).toBe('box:1');
+});
+
+test('5ง ข้อ 2 — Enter ระหว่างตัวช่วยพิมพ์ (IME) ไม่บันทึก ไม่ปิดช่อง · Enter จริงบันทึก', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก');
+  const imeEnter = how => page.evaluate(how => {
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: how === 'composing' });
+    if (how === '229') Object.defineProperty(ev, 'keyCode', { get: () => 229 });
+    document.getElementById('srPopName').dispatchEvent(ev);
+    return [ev.isComposing, ev.keyCode];
+  }, how);
+  expect(await imeEnter('composing')).toEqual([true, 0]);
+  expect(await imeEnter('229')).toEqual([false, 229]);
+  expect((await popState(page)).open, 'ยังพิมพ์ไม่จบ ช่องต้องเปิดอยู่').toBe(true);
+  expect(await page.evaluate(() => state.dayChecks.length)).toBe(0);
+  await page.keyboard.press('Enter');
+  expect((await popState(page)).open).toBe(false);
+  expect(await page.evaluate(() => state.dayChecks.map(r => r.checker))).toEqual(['ผู้ตรวจ ก']);
+});
+
+test('5ง ข้อ 3 · 6 — ช่องที่เปิดค้างไม่ขึ้นตอนพิมพ์ · แถบสัญลักษณ์บอกว่าอธิบายทั้งสีและป้าย', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  expect(await page.getAttribute('.sr-lg', 'aria-label')).toBe('ความหมายของสีและป้ายบนกล่องวันที่');
+  await box(page, 0).click();
+  expect((await popState(page)).open).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.$eval('#srPop', e => getComputedStyle(e).display), 'ตอนพิมพ์').toBe('none');
+  await page.emulateMedia({ media: 'screen' });
+  // จำลองสื่อพิมพ์บนหน้าจริงทำให้ช่องที่โฟกัสอยู่หายจากจอ เบราว์เซอร์ย้ายโฟกัส → ออกจากช่อง (ช่องว่าง) = ปิดไม่บันทึก
+  expect(await page.evaluate(() => state.dayChecks.length), 'ช่องว่างไม่เขียน').toBe(0);
+});
+
+test('5ง ข้อ 5 — ชื่อยาวเกิน NAME_MAX: ไม่ตัดเงียบ ขึ้นข้อความ ช่องไม่ปิด ไม่เขียน · ย่อแล้วบันทึกได้', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await countWrites(page);
+  const max = await page.evaluate(() => NAME_MAX);
+  await box(page, 0).click();
+  // ช่องมี maxlength พิมพ์เกินไม่ได้ — ใส่ค่าตรง (วางข้อความ/สคริปต์อื่น) เพื่อทดสอบด่าน
+  const long = 'ก'.repeat(max + 1);
+  await page.evaluate(v => { document.getElementById('srPopName').value = v; }, long);
+  await page.keyboard.press('Enter');
+  expect(await popState(page)).toMatchObject({ open: true, name: long });
+  expect(await toastText(page)).toBe(`ชื่อยาวเกิน ${max} ตัวอักษร — ไม่ได้บันทึก`);
+  await page.click('#srPopSave');
+  expect((await popState(page)).open, 'ปุ่มบันทึกก็ไม่ปิด').toBe(true);
+  await box(page, 2).click();
+  expect((await popState(page)).open, 'กดกล่องอื่น ช่องเดิมค้างไว้ให้แก้').toBe(true);
+  expect([await box(page, 0).getAttribute('aria-expanded'), await box(page, 2).getAttribute('aria-expanded')]).toEqual(['true', 'false']);
+  expect(await page.evaluate(() => state.dayChecks.length), 'ไม่มีแถวถูกเขียน').toBe(0);
+  expect((await writes(page)).save).toBe(0);
+  // ย่อเหลือ NAME_MAX หลังยุบเว้นวรรค → บันทึกเต็มความยาว ไม่ถูกตัด
+  const ok = 'ข'.repeat(20) + '   ' + 'ค'.repeat(max - 21);
+  await page.locator('#srPopName').focus();
+  await page.evaluate(v => { document.getElementById('srPopName').value = v; }, ok);
+  await page.keyboard.press('Enter');
+  expect((await popState(page)).open).toBe(false);
+  expect(await page.evaluate(() => state.dayChecks.map(r => r.checker))).toEqual(['ข'.repeat(20) + ' ' + 'ค'.repeat(max - 21)]);
+});
+
+test('5ง ข้อ 7 — ลงชื่อระหว่างทยอยวาด: การ์ดที่ยังไม่ถึงคิวไม่ถูกทับด้วยดัชนีเก่า ชื่อไม่หาย', async ({ page }) => {
+  await boot(page, ['a', 'b', 'c', 'd'].map((x, i) => order(x, 'PO-' + x.toUpperCase() + (i + 1), 5000)), []);
+  const d = await dayOf(page, -1);
+  await page.evaluate(([r]) => { state.records = r; }, [['a', 'b', 'c', 'd'].map(x => rec('r' + x, x, 'winding', 10, d))]);
+  await openStatus(page);
+  expect(await page.locator('#srList .sr-c').count()).toBe(4);
+  await box(page, 0, 4).click(); await page.keyboard.type('ผู้ตรวจ ง');
+  // นาฬิกาปลอมเดินชุดละการ์ดเดียว แล้วกด Enter กลางรอบวาด (หลังชุดแรก ก่อนถึงการ์ดที่ 4) ในจังหวะเดียวกัน
+  const busy = await page.evaluate(() => {
+    let t = 0; window.__now = performance.now; performance.now = () => (t += 25);
+    renderStatusReport();
+    const mid = document.getElementById('srList').getAttribute('aria-busy');
+    document.getElementById('srPopName').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return mid;
+  });
+  expect(busy, 'กด Enter ตอนรอบวาดยังไม่ครบ').toBe('true');
+  await srSettle(page);
+  await page.evaluate(() => { performance.now = window.__now; });
+  expect((await feet(page, 4))[0], 'ชื่อที่เพิ่งลงต้องยังอยู่หลังรอบวาดจบ').toBe('ok:✓ ผู้ตรวจ ง');
+  await redraw(page);
+  expect((await feet(page, 4))[0]).toBe('ok:✓ ผู้ตรวจ ง');
+});
