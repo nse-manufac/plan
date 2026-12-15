@@ -3661,7 +3661,7 @@ function renderDayTable(){
 
 /* ---------- Render: สถานะการผลิตรายขั้น ----------
  *
- * แทนใบกระดาษ Status Report (เจ้าของสั่ง 12–13 ธ.ค. 2569) · จออยู่ใน #view-status (ใบ 2–4) · ชื่อผู้ตรวจบนกล่อง (ใบ 5ข) · ลงชื่อบนจอมาใบ 5ค
+ * แทนใบกระดาษ Status Report (เจ้าของสั่ง 12–13 ธ.ค. 2569) · จออยู่ใน #view-status (ใบ 2–4) · ชื่อผู้ตรวจบนกล่อง (ใบ 5ข) · กดกล่องลงชื่อ (ใบ 5ค)
  * ยอดอ่านอย่างเดียว · ยอดรวมของการ์ดเอาจาก `buildCumMap()` ตัวเดียวกับหน้าอื่น **ห้ามบวกชุดที่สอง**
  * ทุกวันเป็นกล่องแยก รวมอาทิตย์ ไม่รวบ · ยอด 0 เป็นกล่อง · ใบที่ยังไม่ครบวิ่งถึงวันนี้ (ข้อ 12) */
 
@@ -3772,7 +3772,7 @@ const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เ
  *  srGen = รอบวาดล่าสุด — ทุกทางเข้าเรียก renderStatusReport() ซึ่งบวกเลขนี้ ชุดที่ค้างของรอบเก่าเห็นแล้วเลิกเอง */
 const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '', srGen = 0;
 /** ทยอยวาด (ข้อ 28): งบต่อชุดนับเป็นเวลา ms (3-grant-r5 §8.2 — เครื่องเร็ว/ช้าได้ขนาดชุดเอง) · ค่าเดาความสูงการ์ดวัดที่จอ 819 (ข้อ 6) */
-const SR_SLICE = 40, SR_HEAD = 140, SR_ROW = 79, SR_BOXW = 108;
+const SR_SLICE = 40, SR_HEAD = 140, SR_ROW = 79, SR_BOXW = 108, SR_FT = 29, SR_FT2 = 20;   // ส่วนล่างชื่อ 1 บรรทัด · แถบต้องตรวจใหม่สูงกว่าอีก 1 บรรทัด
 /** ตรวจ `#rrggbb` เอง — validProcessList() ไม่ตรวจช่อง color และ escapeHtml ไม่กัน `;` `url(...)` (CLAUDE.md สีขั้น G3) */
 function srColor(p){ const c = String((PROCESS_BY_ID[p] || {}).color || ''); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#6b7280'; }
 /** ผสมขาว (Mira 16.3) → `rgb(r,g,b)` จากตัวเลขล้วน · คิดใน JS ไม่ใช้ color-mix() (Chrome 111+ · เครื่องเก่าได้หัวขาวเงียบ ๆ) */
@@ -3806,16 +3806,17 @@ function renderStatusReport(){
     if(back){ const bs = [...back[2].querySelectorAll('button')], b = bs.find(x=> x.dataset[back[0]] === back[1]) || bs[0]; if(b) b.focus({preventScroll:true}); }
   }
   const rows = srStatus === 'all' ? all : all.filter(r=> r.st === srStatus), L = P.label;
-  srLast = {byId: new Map(rows.map(r=> [String(r.o.id), r])), P, today};
+  srLast = {byId: new Map(rows.map(r=> [String(r.o.id), r])), P, today, showSub: !sub};
   const box = document.getElementById('srList');
   if(!rows.length){
     // มีตัวกรองค้าง → คำเดียวทุกสถานะ ไม่งั้น "ไม่มีใบที่กำลังทำขั้น X" อ่านผิดว่าโรงงานไม่มีงาน
-    // ทั้งหมด + ไม่มีตัวกรอง = ไม่มีใบที่ยังไม่ปิดเลย ใช้คำเดียวกับตารางว่างของหน้าอื่น (emptyRow · Tess #162)
+    // ทั้งหมด + ไม่มีตัวกรอง = ไม่มีใบที่ยังไม่ปิดเลย — เจ้าของเคาะคำ 15 ธ.ค. 2569 (ข้อ 30)
     const h = `<div class="sr-empty">${escapeHtml(q || wk || sub ? 'ไม่มีใบที่ตรงกับตัวกรอง'
       : {doing:'ไม่มีใบที่กำลังทำขั้น ' + L, none:'ทุกใบเริ่มขั้น ' + L + ' แล้ว', done:'ยังไม่มีใบที่ทำขั้น ' + L + ' ครบ',
-        all:'ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน'}[srStatus])}</div>`;
+        all:'ไม่มีใบในขั้นนี้'}[srStatus])}</div>`;
     ++srGen; if(srMemo.get(box) !== h){ box.innerHTML = h; srMemo.set(box, h); }
-    return box.setAttribute('aria-busy', 'false');
+    box.setAttribute('aria-busy', 'false');
+    return srPopSync();
   }
   srMemo.delete(box);
   srPaint(box, rows, P, today, Math.max(1, Math.floor(listW / SR_BOXW)), !sub, srCheckIndex());   // Sub-Name บนการ์ดเฉพาะตอนกรองเป็นทั้งหมด (ข้อ 22)
@@ -3841,21 +3842,25 @@ function srPaint(box, rows, P, today, perRow, showSub, idx){
       const r = rows[i], k = keyOf(r);
       let html;
       try{ html = srCardHtml(r, P, today, showSub, idx); }
-      catch(e){ console.error('แท็บสถานะ: วาดการ์ดไม่ได้', r.o.id, e); r.nBox = 0;
+      catch(e){ console.error('แท็บสถานะ: วาดการ์ดไม่ได้', r.o.id, e); r.nBox = r.nFt = r.nRe = 0;
         html = `<div class="sr-top"><div class="sr-id"><span class="sr-tv">PO: ${escapeHtml(r.o.poNo)}</span><span class="sr-tv">P/N: ${escapeHtml(r.o.pn)}</span></div></div>`
           + '<div class="sr-body sr-err">แสดงใบนี้ไม่ได้ — ข้อมูลบางช่องผิดรูป แจ้งผู้ดูแล</div>'; }
       let el = have.get(k);
       if(!el){
         el = document.createElement('article'); el.className = 'sr-c'; el.dataset.srKey = k;
-        el.style.containIntrinsicSize = `auto ${Math.round(SR_HEAD + Math.ceil(r.nBox / perRow) * SR_ROW)}px`;
+        const n = Math.ceil(r.nBox / perRow);   // แถวที่มีส่วนล่างสูงขึ้นทั้งแถว (Tess #164 ข้อ 1) · ตัวเลขล้วน (G3)
+        el.style.containIntrinsicSize = `auto ${Math.round(SR_HEAD + n * SR_ROW + Math.min(n, r.nFt) * SR_FT + Math.min(n, r.nRe) * SR_FT2)}px`;
       }
-      if(srMemo.get(el) !== html){ el.innerHTML = html; srMemo.set(el, html); }
+      if(srMemo.get(el) !== html){
+        // กล่องที่โฟกัสอยู่ในการ์ดนี้ → จำวันกับลำดับ แล้วคืนโฟกัสให้กล่องใหม่ (G2 · 3-grant-r5)
+        const a = el.contains(document.activeElement) ? document.activeElement : null, at = a && [a.dataset.d, srBoxesIn(el, a.dataset.d).indexOf(a)];
+        el.innerHTML = html; srMemo.set(el, html); const nb = at && srBoxesIn(el, at[0])[at[1]]; if(nb) nb.focus({preventScroll: true}); }
       const at = prev ? prev.nextElementSibling : box.firstElementChild;
       if(el !== at) box.insertBefore(el, at);
       prev = el;
     }
     if(i < rows.length) return void setTimeout(step, 0);
-    box.setAttribute('aria-busy', 'false');   // ไม่มีการ์ดเกินท้าย: ลูปแรกลบกุญแจที่ไม่อยู่ใน rows แล้ว ที่เหลือถูกย้ายเข้าที่ครบ
+    box.setAttribute('aria-busy', 'false'); srPopSync();   // ไม่มีการ์ดเกินท้าย: ลูปแรกลบกุญแจที่ไม่อยู่ใน rows แล้ว ที่เหลือถูกย้ายเข้าที่ครบ
   };
   step();
 }
@@ -3873,13 +3878,14 @@ function srCardHtml(row, P, today, showSub, idx){
   const its = srTimeline(row, today).concat(row.badDates.map(r=> ({r}))), day = new Map(), dOf = it=> it.d || String(it.r.date == null ? '' : it.r.date);
   // วันเดียวหลายรายการ: ยอดทั้งวันเทียบกับยอดตอนตรวจ · ชื่อ/แถบอยู่ที่กล่องสุดท้ายของวันนั้นกล่องเดียว (§12.10)
   its.forEach((it, i)=>{ const g = day.get(dOf(it)) || day.set(dOf(it), {last: 0, list: []}).get(dOf(it)); g.last = i; if(it.r) g.list.push(it.r); });
-  let re = 0;
+  // หัวการ์ดนับ "วัน" จึงไม่นับกล่องวันที่ผิด (Tess #164 ข้อ 3) — กล่องนั้นยังมีแถบของมันเอง · nFt nRe ใช้คิดค่าเดาความสูง
+  let re = 0, nFt = 0, nRe = 0;
   const boxes = its.map((it, i)=>{
     const d = dOf(it), g = day.get(d), chk = g.last === i ? srCheckOf(row.o.id + '|' + srProc + '|' + d, srCur(g.list), idx) : null;
-    if(chk && chk.st === 're') re++;
+    if(chk && chk.st !== 'none'){ nFt++; if(chk.st === 're'){ nRe++; if(it.d) re++; } }
     return srBoxHtml(it, row, run, today, chk);
   }).join('');
-  row.nBox = its.length;
+  Object.assign(row, {nBox: its.length, nFt, nRe});
   return `<div class="sr-top"><div class="sr-id">`
     + ids.map(([l,v])=> `<span class="sr-tv">${l}${escapeHtml(v)}</span>`).join('')
     + `<span class="sr-rec"${re ? '' : ' hidden=""'}>⚠ ต้องตรวจใหม่ ${numFmt(re)} วัน</span></div>`
@@ -3931,20 +3937,23 @@ function srBoxHtml(it, row, run, today, chk){
     tip += ` · ยอดเปลี่ยนหลังตรวจ ต้องตรวจใหม่ · ตอนตรวจ ${srFv(chk.at)} (${chk.c.checker} · ${srWhen(chk.c.checkedAt)}) · ตอนนี้ ${srFv(chk.cur)}`;
   }
   const now = it.d === today, raw = it.d ? '' : `<small class="sr-t">${escapeHtml(d)}</small>`;
-  return `<div class="sr-d${cls}${now ? ' today' : ''}" data-d="${escapeHtml(d)}" title="${escapeHtml(tip)}">`
-    + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}${ft}</div>`;
+  // ปุ่มมาพร้อมตัวจับในใบ 5ค (ใบ 2–5ข เป็น <div> — ปุ่มที่ยังไม่มีตัวจับ = ปุ่มตายบนจอพนักงาน)
+  return `<button type="button" class="sr-d${cls}${now ? ' today' : ''}" data-d="${escapeHtml(d)}" title="${escapeHtml(tip)}" aria-haspopup="dialog" aria-expanded="false">`
+    + `<span class="sr-h">${escapeHtml(now ? 'วันนี้ ' + head.slice(head.indexOf(' ') + 1) : head)}</span>${raw}${body}${ft}</button>`;
 }
 
-/** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ⚠️ ยังไม่มีผู้เรียกบนจอ: ช่องลงชื่อ #srPop มีแล้วแต่ซ่อน ผูกใบ 5ค
+/** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ผู้เรียกบนจอคือ srSave() (ใบ 5ค)
  *  คิด id = `orderId|process|date` เอง (date = วันที่ดิบของกล่อง รวมกล่องวันที่ผิด) — 🚨 หาแถวด้วย id เท่านั้น ห้ามประกอบจากช่อง date
- *  ด่านอยู่ที่นี่แบบ saveEntryNote (Tess #163): ชื่อยุบเว้นวรรค ตัดหัวท้าย ตัดที่ NAME_MAX · ว่าง → ไม่เขียน {ok:false, why:'noName'}
+ *  ด่านอยู่ที่นี่แบบ saveEntryNote (Tess #163 · #164): ชื่อยุบเว้นวรรค ตัดหัวท้าย · ว่าง → {ok:false, why:'noName'} · ยาวเกิน NAME_MAX → {ok:false, why:'nameLong'} (ไม่ตัดเงียบ)
  *  qtyAt = ยอดตอนตรวจ (ผู้เรียกส่ง srCur() ของวันนั้น) เก็บเป็นข้อความเสมอ
  *  พิมพ์ทับไม่เก็บชื่อเดิม — เจ้าของเลือก 13 ธ.ค. 2569 (3ก) · สองเครื่องลงกล่องเดียวกัน ที่ส่งถึงชีตทีหลังชนะ (2ก)
  *  🚫 ห้าม splice แถว (B1) · id/createdAt คงเดิม (B4) · deviceName ทับทุกครั้ง (ต่างจาก Records)
  *  🚨 ไม่เรียก renderAll() — จอแก้เฉพาะกล่องนั้นเอง (3-grant §12.10 ข้อ 5ค-4) */
 function saveDayCheck(oid, proc, date, name, qtyAt){
-  const who = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+  const who = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
   if(!who) return {ok: false, why: 'noName'};
+  if(who.length > NAME_MAX) return {ok: false, why: 'nameLong'};
+  date = String(date == null ? '' : date);
   const key = `${oid}|${proc}|${date}`, now = new Date().toISOString(), row = state.dayChecks.find(d=> d.id === key);
   const v = {checker: who, qtyAt: String(qtyAt == null ? '' : qtyAt), checkedAt: now, deviceName: state.deviceName || '',
     voided: false, updatedAt: now, _dirty: true};
@@ -3952,6 +3961,67 @@ function saveDayCheck(oid, proc, date, name, qtyAt){
   else state.dayChecks.push(Object.assign({id: key, orderId: oid, process: proc, date, createdAt: now}, v));
   saveState(); renderSyncBadge(); doSync();
   return {ok: true};
+}
+
+/* ช่องลงชื่อ (ใบ 5ค · 3-grant §12.10 5ค-1…7 · Mira 12.2–12.5) — ที่เขียนได้มีแค่ state.dayChecks ผ่าน saveDayCheck
+ * srPop = {key, oid, proc, date, n, qtyAt} ของกล่องที่เปิดอยู่ (ตัวแปร let บัง window.srPop ที่เบราว์เซอร์สร้างจาก id — element ใช้ getElementById)
+ * srPress/srPatchQ: ระหว่างนิ้วหรือเมาส์กดค้าง ห้ามแก้กล่อง (กล่องสูงขึ้น แถวล่างเลื่อน click ไปตกที่อื่น) · srSameBox: กดกล่องที่เปิดอยู่ = ปิด ไม่เปิดซ้ำ */
+let srPop = null, srPress = false, srPatchQ = [], srSameBox = null;
+const srEl = id=> document.getElementById(id);
+/** กล่องของวันนั้นในการ์ด (วันเดียวหลายรายการ = หลายกล่อง) · จับคู่ด้วย dataset ไม่ประกอบ selector จากค่า (G3) */
+function srBoxesIn(card, d){ return [...card.querySelectorAll('.sr-d')].filter(b=> b.dataset.d === d); }
+function srCardOf(p){ return [...srEl('srList').children].find(el=> el.dataset.srKey === p.proc + '|' + p.oid) || null; }
+function srFindBox(p){ const c = srCardOf(p), bs = c ? srBoxesIn(c, p.date) : []; return bs[p.n] || bs[bs.length - 1] || null; }
+/** กุญแจเต็มของกล่อง = id ใน state.dayChecks · oid ตัดจากกุญแจการ์ด (oid มี | ได้) */
+function srBoxOf(b){ const card = b.closest('[data-sr-key]'), oid = card.dataset.srKey.slice(srProc.length + 1), date = b.dataset.d;
+  return {key: `${oid}|${srProc}|${date}`, oid, proc: srProc, date, n: srBoxesIn(card, date).indexOf(b)}; }
+/** วางใต้กล่อง ชิดซ้าย ไม่ล้นขอบแท็บ (Mira 12.6.9) · ตัวเลขล้วน (G3) */
+function srPlace(b){ const el = srEl('srPop'), s = el.offsetParent.getBoundingClientRect(), r = b.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(r.left - s.left, s.width - el.offsetWidth - 8)) + 'px'; el.style.top = Math.round(r.bottom - s.top + 8) + 'px'; }
+function srOpen(b){
+  if(srPop) srSave('blur');
+  const p = srBoxOf(b), row = srLast.byId.get(p.oid); if(!row) return;
+  const list = row.recs.concat(row.badDates).filter(r=> String(r.date == null ? '' : r.date) === p.date);
+  // 🚨 ยอดตอนตรวจ = ค่าที่เห็นตอนกด — รอบซิงค์เปลี่ยนยอดระหว่างพิมพ์ บันทึกแล้วกล่องขึ้นต้องตรวจใหม่ทันที (ล.8)
+  p.qtyAt = srCur(list); srPop = p;
+  const g = srCheckOf(p.key, p.qtyAt, srCheckIndex()), c = g.c, r = list[0], q = r ? Number(r.qty) : NaN;
+  const note = r ? String(r.note == null ? '' : r.note).trim() : '', src = note === SOURCE_DELIVERY || note === SOURCE_SHIP_IMPORT;
+  const bad = row.badDates.some(x=> String(x.date == null ? '' : x.date) === p.date);
+  srEl('srPopH').innerHTML = [bad ? `วันที่ผิด "${p.date}"` : srDay(p.date).full, srLast.P.label, row.o.poNo]
+    .map(t=> `<span>${escapeHtml(String(t == null ? '' : t))}</span>`).join('');
+  srEl('srPopV').textContent = !r ? 'ไม่มียอด' : list.length > 1 ? 'ยอด ' + list.map(x=> srFv(srCur([x]))).join(' + ')
+    : !Number.isFinite(q) ? `ยอด "${r.qty}" อ่านเป็นตัวเลขไม่ได้` : q === 0 ? 'ยอด 0' + (note && !src ? ' เหตุผล: ' + note : '')
+    : 'ยอด ' + numFmt(q) + (note === SOURCE_DELIVERY ? ' จากใบส่งสินค้า' : note === SOURCE_SHIP_IMPORT ? ' นำเข้าจากไฟล์ใบส่งงาน (ยอดเก่า)' : '');
+  const e = v=> escapeHtml(String(v == null ? '' : v));
+  srEl('srPopM').innerHTML = g.st === 'ok' ? `ลงไว้แล้ว: <b>${e(c.checker)}</b><br>${e(srWhen(c.checkedAt))} เครื่อง ${e(c.deviceName || '—')}`
+    : g.st === 're' ? `<span class="sr-warn">⚠ ยอดเปลี่ยนหลังตรวจ ต้องตรวจใหม่</span><br>ตอนตรวจ ${e(srFv(g.at))} (${e(c.checker)} ${e(srWhen(c.checkedAt))})<br>ตอนนี้ ${e(srFv(g.cur))}` : '';
+  const inp = srEl('srPopName'), el = srEl('srPop'); inp.value = g.st === 'ok' ? String(c.checker) : '';
+  el.hidden = false; b.setAttribute('aria-expanded', 'true'); srPlace(b);
+  inp.focus({preventScroll: true}); inp.select(); el.scrollIntoView({block: 'nearest'});
+}
+function srClose(restore){ if(!srPop) return; const b = srFindBox(srPop); srPop = null; srEl('srPop').hidden = true;
+  if(b){ b.setAttribute('aria-expanded', 'false'); if(restore) b.focus({preventScroll: true}); } }
+/** how = 'enter' | 'button' | 'blur' · ไม่เขียน: ช่องว่าง · ชื่อเดิมกับยอดเดิม · บันทึกสำเร็จไม่ขึ้นข้อความ (Mira 12.5) */
+function srSave(how){
+  if(!srPop) return;
+  const p = srPop, name = srEl('srPopName').value.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX), g = srCheckOf(p.key, p.qtyAt, srCheckIndex()); let msg = '';
+  if(!name) msg = g.st === 'ok' ? 'ช่องว่าง ไม่ได้บันทึก · ชื่อเดิมยังอยู่' : 'ช่องว่าง ไม่ได้บันทึก';
+  else if(g.st === 'ok' && String(g.c.checker) === name) msg = 'ชื่อเดิม ไม่มีอะไรเปลี่ยน';
+  else if(saveDayCheck(p.oid, p.proc, p.date, name, p.qtyAt).ok) srPress ? srPatchQ.push(p) : srPatch(p);
+  srClose(how !== 'blur'); if(msg && how !== 'blur') toast(msg);
+}
+/** แก้กล่องเดียวในที่ (5ค-4) — ห้ามวาดทั้งรายการ · 🚨 srMemo ของการ์ดต้องเป็น html ใหม่ ไม่งั้นรอบซิงค์ถัดไปแทนการ์ดทั้งใบ */
+function srPatch(p){
+  const card = srCardOf(p), row = srLast.byId.get(p.oid); if(!card || !row || p.proc !== srProc) return;
+  const html = srCardHtml(row, srLast.P, srLast.today, srLast.showSub, srCheckIndex()), t = document.createElement('template'); t.innerHTML = html;
+  const b = srBoxesIn(card, p.date).pop(), nb = srBoxesIn(t.content, p.date).pop(), rc = card.querySelector('.sr-rec'), nr = t.content.querySelector('.sr-rec');
+  if(b && nb){ b.className = nb.className; b.title = nb.title; const f = b.querySelector('.sr-ft'), nf = nb.querySelector('.sr-ft'); if(f) f.remove(); if(nf) b.append(nf); }
+  if(rc && nr){ rc.hidden = nr.hidden; rc.textContent = nr.textContent; }
+  srMemo.set(card, html);
+}
+/** หลังวาดครบ: ช่องที่เปิดอยู่เกาะกล่องเดิม · กล่องหายจากรายการ → ทิ้งข้อความที่พิมพ์ไม่จบ ไม่บันทึก (12.9 ข้อ 7) */
+function srPopSync(){ const b = srPop && srFindBox(srPop); if(!srPop) return;
+  if(b){ b.setAttribute('aria-expanded', 'true'); return srPlace(b); } srClose(false); toast('กล่องที่กำลังลงชื่อไม่อยู่ในรายการแล้ว · ยังไม่ได้บันทึก');
 }
 
 /* ---------- ของที่ใช้ร่วมกัน: รายการใบย้อนแย้ง · ยอดรายวัน · กราฟแท่งกลุ่ม ----------
@@ -7286,7 +7356,7 @@ document.getElementById('processTable').addEventListener('click', e=>{
 });
 
 document.getElementById('entryDate').addEventListener('change', renderEntryTable);
-/* แท็บสถานะการผลิตรายขั้น — ผูกครั้งเดียวที่กรอบ (แถบถูกวาดใหม่ทุกครั้ง) · ไม่ผูกอะไรที่ #srList จนใบ 5ค */
+/* แท็บสถานะการผลิตรายขั้น — ผูกครั้งเดียวที่กรอบ (แถบและการ์ดถูกวาดใหม่ทุกครั้ง) */
 document.getElementById('srProcBtns').addEventListener('click', e=>{ const b = e.target.closest('button[data-proc]'); if(b){ srProc = b.dataset.proc; renderStatusReport(); } });
 document.getElementById('srStatus').addEventListener('click', e=>{ const b = e.target.closest('button[data-st]'); if(b){ srStatus = b.dataset.st; renderStatusReport(); } });
 // ตัวกรองแท็บสถานะ: ค่าอยู่ในช่องเท่านั้น ไม่เก็บลง state (E1–E4) · ค้นหารอหยุดพิมพ์ 250 ms ก่อนวาด (ทุกรอบคิดทั้งรายการ)
@@ -7296,6 +7366,22 @@ let srTyping = 0;
 document.getElementById('srSearch').addEventListener('input', ()=>{ clearTimeout(srTyping);
   srTyping = setTimeout(()=>{ if(document.getElementById('view-status').classList.contains('active')) renderStatusReport(); }, 250); });
 ['srWeek', 'srSub'].forEach(id=> document.getElementById(id).addEventListener('change', renderStatusReport));
+// ช่องลงชื่อ (ใบ 5ค-5 · 5ค-6)
+srEl('srList').addEventListener('click', e=>{ const b = e.target.closest('button.sr-d'); if(!b) return;
+  if(srSameBox === srBoxOf(b).key){ srSameBox = null; return srSave('blur'); }   // กดกล่องที่เปิดอยู่ = บันทึกแล้วปิด ไม่เปิดซ้ำ (ไม่ใช้ตัวจับเวลาแบบ mock)
+  srOpen(b);
+});
+document.addEventListener('pointerdown', e=>{ const b = e.target.closest ? e.target.closest('#srList button.sr-d') : null;
+  srPress = true; srSameBox = srPop && b && srBoxOf(b).key === srPop.key ? srPop.key : null; }, true);
+// รันหลัง click ของการกดนั้น — แก้กล่องที่รอไว้ตอนนิ้วปล่อยแล้ว
+['pointerup', 'pointercancel'].forEach(t=> document.addEventListener(t, ()=> setTimeout(()=>{ srPress = false; srPatchQ.splice(0).forEach(srPatch); }, 0), true));
+srEl('srPopName').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); srSave('enter'); } });
+srEl('srPop').addEventListener('keydown', e=>{ if(e.key === 'Escape'){ e.preventDefault(); srClose(true); } });
+srEl('srPop').addEventListener('mousedown', e=>{ if(!e.target.closest('input')) e.preventDefault(); });   // กดปุ่มในช่องแล้วโฟกัสไม่หลุด
+srEl('srPop').addEventListener('focusout', ()=> setTimeout(()=>{ if(srPop && !srEl('srPop').contains(document.activeElement)) srSave('blur'); }, 0));
+srEl('srPopSave').addEventListener('click', ()=> srSave('button'));
+srEl('srPopCancel').addEventListener('click', ()=> srClose(true));
+window.addEventListener('resize', ()=>{ const b = srPop && srFindBox(srPop); if(b) srPlace(b); });
 ['dayDate','daySearch','dayWeekFilter','daySubFilter','dayShowAll'].forEach(id=>{
   const el = document.getElementById(id);
   el.addEventListener(id==='daySearch' ? 'input' : 'change', renderDayTable);
