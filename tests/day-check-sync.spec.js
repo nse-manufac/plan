@@ -1,7 +1,7 @@
 // ชื่อผู้ตรวจรายวัน (ใบ 5ก · 13 ธ.ค. 2569) — ซิงค์ · state · saveDayCheck
 //
 // หน้าเว็บคุยกับ google-apps-script.gs ตัวจริงที่รันบนชีตปลอม (fake-gs.js) แบบเดียวกับ process-admin.spec.js
-// ใบ 5ก ยังไม่มีช่องลงชื่อบนจอ (มาใบ 5ค) เทสจึงเรียก saveDayCheck ตรง ๆ
+// ช่องลงชื่อบนจอยังซ่อนอยู่ (เปิดใบ 5ค) เทสจึงเรียก saveDayCheck ตรง ๆ · ใบ 5ข: ฟังก์ชันคิด id เองจาก oid|proc|date
 // ชื่อ ยอด เลข PO และชื่อเครื่องทั้งหมดเป็นข้อมูลสมมติ
 
 const { test, expect } = require('@playwright/test');
@@ -139,8 +139,8 @@ test('ชื่อที่ยังไม่ส่งนับในป้า�
   expect(await badge(page)).toBe('ซิงค์แล้ว');
 
   // กันรอบซิงค์ไว้ก่อน เพื่อดูป้ายระหว่างที่ชื่อยังไม่ได้ส่ง
-  await page.evaluate(([k, oid, d]) => { syncing = true; saveDayCheck(k, oid, 'winding', d, 'ผู้ตรวจสมมติ', '1,250'); },
-    [KEY, ORDER.id, DAY]);
+  await page.evaluate(([oid, d]) => { syncing = true; saveDayCheck(oid, 'winding', d, 'ผู้ตรวจสมมติ', '1,250'); },
+    [ORDER.id, DAY]);
   expect(await badge(page), 'ชื่อที่ยังไม่ส่งต้องนับในป้าย').toBe('รอส่ง 1');
   const mine = (await localChecks(page))[0];
   expect(mine.checkedAt, 'checkedAt ต้องเป็นเวลาเต็ม').toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
@@ -173,7 +173,7 @@ test('ชื่อที่เครื่องนี้ยังไม่ส�
   const { release, gate } = net.hold(b => b.action === 'pullRows' && b.table === 'DayChecks');
   const run = page.evaluate(() => doSync());
   await expect.poll(() => gate.hit).toBe(true);
-  await page.evaluate(([k, oid, d]) => saveDayCheck(k, oid, 'winding', d, 'ผู้ตรวจเครื่องนี้', '120'), [KEY, ORDER.id, DAY]);
+  await page.evaluate(([oid, d]) => saveDayCheck(oid, 'winding', d, 'ผู้ตรวจเครื่องนี้', '120'), [ORDER.id, DAY]);
   // แล้วเครื่องอื่นแก้ชื่อบนชีต "หลัง" การลงชื่อนั้น — updatedAt บนชีตใหม่กว่าของเครื่องนี้จริง
   // ⚠️ ต้องเกิดหลัง saveDayCheck ไม่งั้นแถวของเครื่องนี้ใหม่กว่าอยู่แล้ว การเทียบเวลาก็กันไว้เอง
   //    แล้วข้อนี้เขียวทั้งที่ถอดด่าน _dirty ออก (ลองแล้ว)
@@ -208,15 +208,15 @@ test('saveDayCheck พิมพ์ทับแถวเดิม — id createdA
   const other = CHK({ id: `${ORDER.id}|assembly|${DAY}`, process: 'assembly', checker: 'อีกกล่อง', _dirty: false });
   await open(page, gs, { sync: false, device: 'เครื่องหน้างาน', extra: { dayChecks: [old, other] } });
 
-  const got = await page.evaluate(([k, oid, d]) => {
+  const got = await page.evaluate(([oid, d]) => {
     const arr = state.dayChecks, row = arr[0];
     let renders = 0;
     const orig = renderAll;
     renderAll = function () { renders++; return orig.apply(this, arguments); };
-    try { saveDayCheck(k, oid, 'winding', d, 'ชื่อใหม่สมมติ', '125'); } finally { renderAll = orig; }
+    try { saveDayCheck(oid, 'winding', d, 'ชื่อใหม่สมมติ', '125'); } finally { renderAll = orig; }
     return { sameArr: arr === state.dayChecks, sameRow: row === state.dayChecks[0], renders,
       list: JSON.parse(JSON.stringify(state.dayChecks)) };
-  }, [KEY, ORDER.id, DAY]);
+  }, [ORDER.id, DAY]);
   expect(got.renders, 'ห้ามเรียก renderAll — จอแก้เฉพาะกล่องเอง').toBe(0);
   expect(got.sameArr && got.sameRow, 'ต้องแก้แถวเดิมในที่ ห้าม splice/สร้างใหม่ (B1)').toBe(true);
   expect(got.list.length, 'ต้องไม่มีแถวเพิ่มหรือหาย').toBe(2);
@@ -231,11 +231,47 @@ test('saveDayCheck พิมพ์ทับแถวเดิม — id createdA
 
   // กล่องใหม่ = แถวใหม่ต่อท้าย · ต้องถูกบันทึกลงเครื่องจริง
   const key2 = `${ORDER.id}|inspection|${DAY}`;
-  await page.evaluate(([k, oid, d]) => saveDayCheck(k, oid, 'inspection', d, 'ผู้ตรวจสมมติ', ''), [key2, ORDER.id, DAY]);
+  await page.evaluate(([oid, d]) => saveDayCheck(oid, 'inspection', d, 'ผู้ตรวจสมมติ', ''), [ORDER.id, DAY]);
   const saved = JSON.parse(await readSaved(page, K_STATE, { raw: true })).dayChecks;
   expect(saved.map(x => x.id)).toEqual([KEY, other.id, key2]);
   const n = saved[2];
   expect([n.orderId, n.process, n.date, n.checker, n.qtyAt, n.voided, n._dirty])
     .toEqual([ORDER.id, 'inspection', DAY, 'ผู้ตรวจสมมติ', '', false, true]);
   expect(n.createdAt, 'แถวใหม่ต้องมี createdAt').toBe(n.updatedAt);
+});
+
+test('ด่านอยู่ใน saveDayCheck เอง (Tess #163) — id คิดจาก oid|proc|date · ชื่อยุบเว้นวรรคตัดที่ 40 · ว่างไม่เขียน · qtyAt เป็นข้อความ', async ({ page }) => {
+  const gs = loadGs();
+  await open(page, gs, { sync: false });
+  const got = await page.evaluate(([oid, d]) => {
+    const out = [];
+    out.push(saveDayCheck(oid, 'winding', d, '   ', '120'));          // ว่าง
+    out.push(saveDayCheck(oid, 'winding', d, null, '120'));
+    out.push(state.dayChecks.length);
+    out.push(saveDayCheck(oid, 'winding', d, '  ผู้ตรวจ \n\t  สมมติ  ', 120));
+    out.push(saveDayCheck(oid, 'trim', 'abc', 'ก'.repeat(60), null));   // กล่องวันที่ผิดใช้วันที่ดิบ
+    return { out, rows: JSON.parse(JSON.stringify(state.dayChecks)) };
+  }, [ORDER.id, DAY]);
+  expect(got.out.slice(0, 3)).toEqual([{ ok: false, why: 'noName' }, { ok: false, why: 'noName' }, 0]);
+  expect(got.out.slice(3)).toEqual([{ ok: true }, { ok: true }]);
+  expect(got.rows.map(r => [r.id, r.checker, r.qtyAt, typeof r.qtyAt])).toEqual([
+    [KEY, 'ผู้ตรวจ สมมติ', '120', 'string'],
+    [`${ORDER.id}|trim|abc`, 'ก'.repeat(40), '', 'string']
+  ]);
+  expect(await badge(page)).toBe('ยังไม่เชื่อมต่อ');
+});
+
+test('ชื่อจากเครื่องอื่นอย่างเดียวที่ดึงลงมา ทำให้การ์ดในแท็บสถานะวาดใหม่ (rc ใน pulledCount)', async ({ page }) => {
+  const gs = loadGs();
+  const r = { id: 'r-demo-1', date: DAY, orderId: ORDER.id, process: 'winding', qty: 120, note: '', deviceName: 'เครื่องทดสอบ',
+    createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', voided: false, _dirty: false };
+  await open(page, gs, { extra: { records: [r] } });
+  await page.click('.tab-btn[data-tab="status"]');
+  const box = page.locator(`#srList .sr-d[data-d="${DAY}"]`);
+  await expect(box).toHaveCount(1);
+  expect(await box.locator('.sr-ft').count()).toBe(0);
+  // ฉากต้องมีแค่ชื่อที่ดึงลงมา — ตารางอื่นไม่มีอะไรใหม่ให้ renderAll ถูกเรียกแทน
+  gs.api.doPushRows('DayChecks', [CHK({ checkedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })], 'เครื่องอื่น');
+  await syncNow(page);
+  await expect(box.locator('.sr-ft.ok')).toHaveText('✓ ผู้ตรวจสมมติ');
 });
