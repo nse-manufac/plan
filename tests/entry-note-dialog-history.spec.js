@@ -317,15 +317,16 @@ test('จอ 819 × 530: ประวัติ 8 วัน + แถบเตื�
     const box = document.querySelector('.note-dlg');
     return { saveBottom: s.bottom, saveTop: s.top, listScrolls: l.scrollHeight > l.clientHeight + 4, listH: l.clientHeight,
       boxScrolled: box.scrollHeight > box.clientHeight + 1, bodyScrolled: (b => b.scrollHeight > b.clientHeight + 1)(document.querySelector('.nd-body')),
-      histH: document.querySelector('.nd-hist').getBoundingClientRect().height };
+      histH: document.querySelector('.nd-hist').getBoundingClientRect().height,
+      floor: 1 + document.querySelector('.nd-hh').getBoundingClientRect().height + 56 };
   });
   expect(g.saveBottom, 'ปุ่มบันทึกอยู่ในจอ').toBeLessThanOrEqual(530);
   expect(g.listScrolls, 'รายการเลื่อนในตัว ไม่ดันหน้าต่างล้นจอ').toBe(true);
   expect(g.boxScrolled, 'ตัวกล่องไม่ต้องเลื่อน (ทางสำรองยังไม่ถูกใช้)').toBe(false);
   expect(g.listH, 'ยังเห็นรายการอย่างน้อยหนึ่งบรรทัดครึ่ง').toBeGreaterThanOrEqual(50);
-  // ส่วนบนหดได้เฉพาะเมื่อประวัติหดจนถึงขั้นต่ำ 84px แล้ว (Tess #161 ข้อ 6) · จอผู้เขียนยังไม่ถึง = ส่วนบนไม่หดเลย
+  // ส่วนบนหดได้เฉพาะเมื่อประวัติหดจนถึงขั้นต่ำ (เส้นขอบ + หัวจริง + รายการ 56) แล้ว (Tess #161 ข้อ 6) · จอผู้เขียนยังไม่ถึง = ส่วนบนไม่หดเลย
   // (ภาพหน้าต่างที่ 819×614 กับ 819×530 ตรงกับก่อนแก้ทุกพิกเซล) · ฟอนต์ไทยของเครื่องอื่นสูงกว่าได้ จึงเขียนเป็นกฎ ไม่ใช่ false ตายตัว
-  expect(!g.bodyScrolled || g.histH <= 84.5, 'ส่วนบน (ช่องกรอก + แถบ) ไม่หด ตราบที่ประวัติยังหดได้').toBe(true);
+  expect(!g.bodyScrolled || g.histH <= g.floor + 0.5, 'ส่วนบน (ช่องกรอก + แถบ) ไม่หด ตราบที่ประวัติยังหดได้').toBe(true);
 });
 
 test('จอเตี้ยมาก 819 × 360 + สองแถบ + ส่วนวิธีแก้ — ปุ่มบันทึกยังอยู่ในกล่อง ส่วนบนเลื่อนในตัวแทน (Tess #161 ข้อ 6)', async ({ page }) => {
@@ -348,8 +349,10 @@ test('จอเตี้ยมาก 819 × 360 + สองแถบ + ส่ว
   expect(g.bodyScrolls, 'ที่หายไปคือส่วนบน ซึ่งเลื่อนในตัวได้').toBe(true);
 });
 
-test('จอ 819 × 530 + แถบชนกัน + บรรทัด "หลังวันที่" — บรรทัดนั้นไม่ทับรายการและไม่ทับแถบปุ่ม (Tess #161 รอบ 2)', async ({ page }) => {
-  await page.setViewportSize({ width: 819, height: 530 });
+// 530 = ฉากที่ Tess วัด (เครื่องที่ฟอนต์ไทยสูงกว่าบีบประวัติถึงขั้นต่ำที่ 530) · 420 = บีบถึงขั้นต่ำบนทุกเครื่อง เทสจึงมีฟันแม้เครื่องผู้เขียน
+for (const H of [530, 420])
+test(`จอ 819 × ${H} + แถบชนกัน + บรรทัด "หลังวันที่" — บรรทัดนั้นไม่ทับรายการ ไม่ทับแถบปุ่ม รายการไม่ล้นกล่อง (Tess #161 รอบ 2–3)`, async ({ page }) => {
+  await page.setViewportSize({ width: 819, height: H });
   await open(page, [rec({ date: day(26), note: 'เครื่องสั่น', noteBy: 'ผู้กรอก ก', fixNote: 'แจ้งช่าง', fixBy: 'หัวหน้า ข' }),
     rec({ date: day(27), note: 'แม่พิมพ์บิ่น', noteBy: 'ผู้กรอก ก' }), rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ค' }),
     rec({ date: day(30), note: 'รอวัตถุดิบ', noteBy: 'ผู้กรอก ง' })]);
@@ -361,9 +364,12 @@ test('จอ 819 × 530 + แถบชนกัน + บรรทัด "หล�
   expect(await page.locator('#ndList li').count()).toBe(2);
   const g = await page.evaluate(() => {
     const r = el => el.getBoundingClientRect();
-    return { after: r(ndEl('ndAfter')), list: r(ndEl('ndList')), foot: r(document.querySelector('.nd-foot')) };
+    return { after: r(ndEl('ndAfter')), list: r(ndEl('ndList')), foot: r(document.querySelector('.nd-foot')),
+      hist: r(document.querySelector('.nd-hist')) };
   });
-  // ฉากนี้บีบประวัติลงถึงขั้นต่ำ 84px · บรรทัดนี้เคยอยู่ในกล่องประวัติ จึงล้นออกนอกกล่อง ทับแถวที่สองและขอบแถบปุ่ม
+  // ฉากนี้บีบประวัติลงถึงขั้นต่ำ · บรรทัดนี้เคยอยู่ในกล่องประวัติ จึงล้นออกนอกกล่อง ทับแถวที่สองและขอบแถบปุ่ม (รอบ 2)
+  // ขั้นต่ำเดิมเป็นเลขเดา 84px ซึ่งเล็กกว่าหัว + รายการบนเครื่องที่ฟอนต์ไทยสูงกว่า → รายการล้นออกนอกกล่อง 4px (รอบ 3)
+  expect(g.list.bottom, 'รายการอยู่ในกล่องประวัติ ไม่ล้นออกมา').toBeLessThanOrEqual(g.hist.bottom + 0.5);
   expect(g.after.top, 'บรรทัด "หลังวันที่" อยู่ใต้รายการ ไม่ทับ').toBeGreaterThanOrEqual(g.list.bottom - 0.5);
   expect(g.after.bottom, 'บรรทัด "หลังวันที่" อยู่เหนือแถบปุ่ม ไม่ทับ').toBeLessThanOrEqual(g.foot.top + 0.5);
 });
