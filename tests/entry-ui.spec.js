@@ -8,7 +8,7 @@
 //    ไปเมื่อ 4 ก.ย. 2026 — มีเทสคุมไว้ข้างล่างว่าตัวอักษรต้องไม่รั่วไปหน้านั้น
 
 const { test, expect } = require('@playwright/test');
-const { waitReady, readSaved } = require('./app-state');
+const { waitReady, readSaved, showDoneEntryRows } = require('./app-state');
 const { appSources } = require('./app-source');
 
 const APP = '/production_plan_tracker.html';
@@ -80,6 +80,7 @@ test('ยอดแผน สะสม คงเหลือ อยู่คน�
 test('คีย์เกินยอดแผน — สะสมต้องบอกความจริง คงเหลือครอบที่ 0', async ({ page }) => {
   // ⚠️ สะสมไม่ครอบ · ใบที่คีย์เกินต้องเห็นว่าเกิน ไม่ใช่ถูกกลบให้เท่ายอดแผน
   await openEntry(page, ORDERS, [rec('r1', 'PO-1', 'winding', 5200)]);
+  await showDoneEntryRows(page);   // คีย์เกินยอดสั่ง = ทำครบ — ช่องซ่อนที่เสร็จติ๊กไว้ตั้งต้น
   expect(await cellOf(page, 'PO-1', 'cum').innerText(), 'สะสมตามจริง').toBe('5,200');
   expect(await cellOf(page, 'PO-1', 'rem').innerText(), 'คงเหลือครอบที่ 0').toBe('0');
 });
