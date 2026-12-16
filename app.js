@@ -3762,15 +3762,16 @@ function srCheckOf(key, cur, idx){
   return !c || !String(c.checker == null ? '' : c.checker).trim() ? {st: 'none'} : {st: at === cur ? 'ok' : 're', c, at, cur};
 }
 
-/* วาดหน้าและการ์ด — ใบ 2 โครง · ใบ 3 สี บับเบิล ความเร็ว · ใบ 4 ปุ่มแท็บ + ตัวกรอง · ใบ 5ข ชื่อผู้ตรวจ · กล่องเป็น <div> กดไม่ได้จนใบ 5ค
+/* วาดหน้าและการ์ด — ใบ 2 โครง · ใบ 3 สี บับเบิล ความเร็ว · ใบ 4 ปุ่มแท็บ + ตัวกรอง · ใบ 5ข ชื่อผู้ตรวจ · ใบ 5ค กล่องเป็นปุ่มลงชื่อ มาพร้อมตัวจับ
  * (เจ้าของไม่รับปุ่มที่กดแล้วไม่มีอะไรเกิด) · ทุกค่าจากข้อมูลผ่าน escapeHtml (G3) */
 /** ขั้นและสถานะที่หน้านี้ดูอยู่ · คนละตัวกับ `dayProcess`/`currentProcess` (G2) · ไม่เก็บลง state (E1–E4) */
 let srProc = null, srStatus = 'doing';
 const SR_ST = [['doing','กำลังทำ'], ['none','ยังไม่เริ่ม'], ['done','ครบแล้ว'], ['all','ทั้งหมด']];
 /** srMemo = html ข้างในล่าสุดของแต่ละกรอบการ์ด (element → html)
- * srLast = ผลการวาดล่าสุด · ตอนนี้เขียนอย่างเดียว ยังไม่มีใครอ่าน — เก็บไว้รอใบ 5ค (แก้การ์ดเดียว) อย่าลบ
- *  srGen = รอบวาดล่าสุด — ทุกทางเข้าเรียก renderStatusReport() ซึ่งบวกเลขนี้ ชุดที่ค้างของรอบเก่าเห็นแล้วเลิกเอง */
-const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '', srGen = 0;
+ * srLast = ผลการวาดล่าสุด · ช่องลงชื่อ (srOpen) กับการแก้การ์ดเดียว (srPatch) อ่านอยู่ — อย่าลบ
+ *  srGen = รอบวาดล่าสุด — ทุกทางเข้าเรียก renderStatusReport() ซึ่งบวกเลขนี้ ชุดที่ค้างของรอบเก่าเห็นแล้วเลิกเอง
+ *  srCkVer = รุ่นของ state.dayChecks (saveDayCheck บวก) — ชุดที่ค้างเห็นเลขเปลี่ยนแล้วสร้างดัชนีใหม่ ไม่งั้นทับชื่อที่ srPatch เพิ่งเขียน (Tess #165) */
+const srMemo = new WeakMap(); let srLast = {byId: new Map(), P: null, today: ''}, srBars = '', srTone = '', srGen = 0, srCkVer = 0;
 /** ทยอยวาด (ข้อ 28): งบต่อชุดนับเป็นเวลา ms (3-grant-r5 §8.2 — เครื่องเร็ว/ช้าได้ขนาดชุดเอง) · ค่าเดาความสูงการ์ดวัดที่จอ 819 (ข้อ 6) */
 const SR_SLICE = 40, SR_HEAD = 140, SR_ROW = 79, SR_BOXW = 108, SR_FT = 29, SR_FT2 = 20;   // ส่วนล่างชื่อ 1 บรรทัด · แถบต้องตรวจใหม่สูงกว่าอีก 1 บรรทัด
 /** ตรวจ `#rrggbb` เอง — validProcessList() ไม่ตรวจช่อง color และ escapeHtml ไม่กัน `;` `url(...)` (CLAUDE.md สีขั้น G3) */
@@ -3835,9 +3836,10 @@ function srPaint(box, rows, P, today, perRow, showSub, idx){
   const want = new Set(rows.map(keyOf)), have = new Map();
   for(const el of [...box.children]){ const k = el.dataset.srKey; if(k == null || !want.has(k) || have.has(k)) el.remove(); else have.set(k, el); }
   box.setAttribute('aria-busy', 'true');
-  let i = 0, prev = null;
+  let i = 0, prev = null, ver = srCkVer;
   const step = ()=>{
     if(gen !== srGen || !view.classList.contains('active')) return;
+    if(ver !== srCkVer){ ver = srCkVer; idx = srCheckIndex(); }   // ลงชื่อระหว่างทยอย · ดัชนีเดียวต่อชุด ไม่ find ต่อกล่อง
     for(const t0 = performance.now(); i < rows.length && performance.now() - t0 < SR_SLICE; i++){   // ใบแรกของชุดผ่านเสมอ (เพิ่งจับเวลา)
       const r = rows[i], k = keyOf(r);
       let html;
@@ -3866,7 +3868,7 @@ function srPaint(box, rows, P, today, perRow, showSub, idx){
 }
 
 /** เนื้อในการ์ดหนึ่งใบ (กรอบ <article> อยู่ที่ srPaint) · ตั้ง `row.nBox` = จำนวนกล่อง · `showSub` = ตัวกรอง Sub-Name เป็น "ทั้งหมด" (ข้อ 22 · ใบ 4)
- *  `idx` = srCheckIndex() ของรอบวาดนี้ */
+ *  `idx` = srCheckIndex() ของรอบวาดนี้ (srPaint สร้างใหม่เมื่อ srCkVer เปลี่ยน) */
 function srCardHtml(row, P, today, showSub, idx){
   const o = row.o, run = {sum: 0}, raw = String(o.orderQty == null ? '' : o.orderQty).trim(), dash = '<b class="sr-none">—</b>';
   // คงเหลือคิดตอนวาด (srRows ไม่คืน) · ห้ามครอบที่ 0 — ยอดเกินต้องเห็นเป็นตัวเลข (หลักเดียวกับ fgRows)
@@ -3945,6 +3947,7 @@ function srBoxHtml(it, row, run, today, chk){
 /** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ผู้เรียกบนจอคือ srSave() (ใบ 5ค)
  *  คิด id = `orderId|process|date` เอง (date = วันที่ดิบของกล่อง รวมกล่องวันที่ผิด) — 🚨 หาแถวด้วย id เท่านั้น ห้ามประกอบจากช่อง date
  *  ด่านอยู่ที่นี่แบบ saveEntryNote (Tess #163 · #164): ชื่อยุบเว้นวรรค ตัดหัวท้าย · ว่าง → {ok:false, why:'noName'} · ยาวเกิน NAME_MAX → {ok:false, why:'nameLong'} (ไม่ตัดเงียบ)
+ *  nameLong จากจอพิมพ์ให้ถึงไม่ได้ (ช่องมี maxlength = NAME_MAX) — ทางเดียวคือชื่อยาวที่มาจากชีตแล้วถูกแก้ในช่อง · 🚫 ห้ามถอดด่านเพราะ "ไม่มีเคส"
  *  qtyAt = ยอดตอนตรวจ (ผู้เรียกส่ง srCur() ของวันนั้น) เก็บเป็นข้อความเสมอ
  *  พิมพ์ทับไม่เก็บชื่อเดิม — เจ้าของเลือก 13 ธ.ค. 2569 (3ก) · สองเครื่องลงกล่องเดียวกัน ที่ส่งถึงชีตทีหลังชนะ (2ก)
  *  🚫 ห้าม splice แถว (B1) · id/createdAt คงเดิม (B4) · deviceName ทับทุกครั้ง (ต่างจาก Records)
@@ -3959,13 +3962,15 @@ function saveDayCheck(oid, proc, date, name, qtyAt){
     voided: false, updatedAt: now, _dirty: true};
   if(row) Object.assign(row, v);
   else state.dayChecks.push(Object.assign({id: key, orderId: oid, process: proc, date, createdAt: now}, v));
+  srCkVer++;   // รอบวาดที่ค้างต้องสร้างดัชนีใหม่ (srPaint)
   saveState(); renderSyncBadge(); doSync();
   return {ok: true};
 }
 
 /* ช่องลงชื่อ (ใบ 5ค · 3-grant §12.10 5ค-1…7 · Mira 12.2–12.5) — ที่เขียนได้มีแค่ state.dayChecks ผ่าน saveDayCheck
  * srPop = {key, oid, proc, date, n, qtyAt} ของกล่องที่เปิดอยู่ (ตัวแปร let บัง window.srPop ที่เบราว์เซอร์สร้างจาก id — element ใช้ getElementById)
- * srPress/srPatchQ: ระหว่างนิ้วหรือเมาส์กดค้าง ห้ามแก้กล่อง (กล่องสูงขึ้น แถวล่างเลื่อน click ไปตกที่อื่น) · srSameBox: กดกล่องที่เปิดอยู่ = ปิด ไม่เปิดซ้ำ */
+ * srPress/srPatchQ: ระหว่างนิ้วหรือเมาส์กดค้าง ห้ามแก้กล่อง (กล่องสูงขึ้น แถวล่างเลื่อน click ไปตกที่อื่น) · srSameBox: กล่อง (element) ที่เปิดช่องอยู่ตอนกดลง —
+ * กดกล่องนั้นซ้ำ = บันทึกแล้วปิด · กล่องอื่นของวันเดียวกัน (กุญแจเดียวกัน) = บันทึกแล้วเปิดกล่องใหม่ จึงเทียบ element ไม่เทียบกุญแจ (Tess #165) */
 let srPop = null, srPress = false, srPatchQ = [], srSameBox = null;
 const srEl = id=> document.getElementById(id);
 /** กล่องของวันนั้นในการ์ด (วันเดียวหลายรายการ = หลายกล่อง) · จับคู่ด้วย dataset ไม่ประกอบ selector จากค่า (G3) */
@@ -3976,10 +3981,12 @@ function srFindBox(p){ const c = srCardOf(p), bs = c ? srBoxesIn(c, p.date) : []
 function srBoxOf(b){ const card = b.closest('[data-sr-key]'), oid = card.dataset.srKey.slice(srProc.length + 1), date = b.dataset.d;
   return {key: `${oid}|${srProc}|${date}`, oid, proc: srProc, date, n: srBoxesIn(card, date).indexOf(b)}; }
 /** วางใต้กล่อง ชิดซ้าย ไม่ล้นขอบแท็บ (Mira 12.6.9) · ตัวเลขล้วน (G3) */
-function srPlace(b){ const el = srEl('srPop'), s = el.offsetParent.getBoundingClientRect(), r = b.getBoundingClientRect();
+function srPlace(b){ const el = srEl('srPop'), o = el.offsetParent; if(!o) return;   // แท็บถูกซ่อน (ช่องค้างเพราะชื่อยาวเกิน) — กลับเข้าแท็บแล้ว srPopSync วางให้ (Tess #166)
+  const s = o.getBoundingClientRect(), r = b.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left - s.left, s.width - el.offsetWidth - 8)) + 'px'; el.style.top = Math.round(r.bottom - s.top + 8) + 'px'; }
 function srOpen(b){
-  if(srPop) srSave('blur');
+  // ชื่อยาวเกิน = ช่องเดิมค้างไว้ให้แก้ ไม่เปิดกล่องใหม่ · โฟกัสกลับช่องชื่อ ให้แก้ต่อหรือ Esc ได้ทันที (Tess #166)
+  if(!srSave('blur')) return srEl('srPopName').focus({preventScroll: true});
   const p = srBoxOf(b), row = srLast.byId.get(p.oid); if(!row) return;
   const list = row.recs.concat(row.badDates).filter(r=> String(r.date == null ? '' : r.date) === p.date);
   // 🚨 ยอดตอนตรวจ = ค่าที่เห็นตอนกด — รอบซิงค์เปลี่ยนยอดระหว่างพิมพ์ บันทึกแล้วกล่องขึ้นต้องตรวจใหม่ทันที (ล.8)
@@ -4001,14 +4008,17 @@ function srOpen(b){
 }
 function srClose(restore){ if(!srPop) return; const b = srFindBox(srPop); srPop = null; srEl('srPop').hidden = true;
   if(b){ b.setAttribute('aria-expanded', 'false'); if(restore) b.focus({preventScroll: true}); } }
-/** how = 'enter' | 'button' | 'blur' · ไม่เขียน: ช่องว่าง · ชื่อเดิมกับยอดเดิม · บันทึกสำเร็จไม่ขึ้นข้อความ (Mira 12.5) */
+/** how = 'enter' | 'button' | 'blur' · ไม่เขียน: ช่องว่าง · ชื่อเดิมกับยอดเดิม · บันทึกสำเร็จไม่ขึ้นข้อความ (Mira 12.5)
+ *  ไม่ตัดชื่อเอง — saveDayCheck ตัดสิน · ยาวเกิน (nameLong) = บอกแล้วช่องไม่ปิด คืน false (Tess #165)
+ *  พิมพ์ให้ถึงไม่ได้ (maxlength) แต่ชื่อยาวจากชีตที่ถูกแก้ในช่องถึงได้ — 🚫 ห้ามถอดเพราะ "ไม่มีเคส" */
 function srSave(how){
-  if(!srPop) return;
-  const p = srPop, name = srEl('srPopName').value.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX), g = srCheckOf(p.key, p.qtyAt, srCheckIndex()); let msg = '';
+  if(!srPop) return true;
+  const p = srPop, name = srEl('srPopName').value.replace(/\s+/g, ' ').trim(), g = srCheckOf(p.key, p.qtyAt, srCheckIndex()); let msg = '', res;
   if(!name) msg = g.st === 'ok' ? 'ช่องว่าง ไม่ได้บันทึก · ชื่อเดิมยังอยู่' : 'ช่องว่าง ไม่ได้บันทึก';
   else if(g.st === 'ok' && String(g.c.checker) === name) msg = 'ชื่อเดิม ไม่มีอะไรเปลี่ยน';
-  else if(saveDayCheck(p.oid, p.proc, p.date, name, p.qtyAt).ok) srPress ? srPatchQ.push(p) : srPatch(p);
-  srClose(how !== 'blur'); if(msg && how !== 'blur') toast(msg);
+  else if((res = saveDayCheck(p.oid, p.proc, p.date, name, p.qtyAt)).ok) srPress ? srPatchQ.push(p) : srPatch(p);
+  else if(res.why === 'nameLong'){ toast(`ชื่อยาวเกิน ${NAME_MAX} ตัวอักษร — ไม่ได้บันทึก`); return false; }   // คำเดียวกับหน้าต่างเหตุผล
+  srClose(how !== 'blur'); if(msg && how !== 'blur') toast(msg); return true;
 }
 /** แก้กล่องเดียวในที่ (5ค-4) — ห้ามวาดทั้งรายการ · 🚨 srMemo ของการ์ดต้องเป็น html ใหม่ ไม่งั้นรอบซิงค์ถัดไปแทนการ์ดทั้งใบ */
 function srPatch(p){
@@ -4018,6 +4028,7 @@ function srPatch(p){
   if(b && nb){ b.className = nb.className; b.title = nb.title; const f = b.querySelector('.sr-ft'), nf = nb.querySelector('.sr-ft'); if(f) f.remove(); if(nf) b.append(nf); }
   if(rc && nr){ rc.hidden = nr.hidden; rc.textContent = nr.textContent; }
   srMemo.set(card, html);
+  const ob = srPop && srFindBox(srPop); if(ob) srPlace(ob);   // กล่องในแถวเดียวกันสูงขึ้น (✓) ช่องที่เปิดอยู่ต้องเลื่อนตาม (Tess #166)
 }
 /** หลังวาดครบ: ช่องที่เปิดอยู่เกาะกล่องเดิม · กล่องหายจากรายการ → ทิ้งข้อความที่พิมพ์ไม่จบ ไม่บันทึก (12.9 ข้อ 7) */
 function srPopSync(){ const b = srPop && srFindBox(srPop); if(!srPop) return;
@@ -7368,14 +7379,15 @@ document.getElementById('srSearch').addEventListener('input', ()=>{ clearTimeout
 ['srWeek', 'srSub'].forEach(id=> document.getElementById(id).addEventListener('change', renderStatusReport));
 // ช่องลงชื่อ (ใบ 5ค-5 · 5ค-6)
 srEl('srList').addEventListener('click', e=>{ const b = e.target.closest('button.sr-d'); if(!b) return;
-  if(srSameBox === srBoxOf(b).key){ srSameBox = null; return srSave('blur'); }   // กดกล่องที่เปิดอยู่ = บันทึกแล้วปิด ไม่เปิดซ้ำ (ไม่ใช้ตัวจับเวลาแบบ mock)
+  if(srSameBox === b){ srSameBox = null; return srSave('blur'); }   // กดกล่องที่เปิดอยู่ = บันทึกแล้วปิด ไม่เปิดซ้ำ (ไม่ใช้ตัวจับเวลาแบบ mock)
   srOpen(b);
 });
 document.addEventListener('pointerdown', e=>{ const b = e.target.closest ? e.target.closest('#srList button.sr-d') : null;
-  srPress = true; srSameBox = srPop && b && srBoxOf(b).key === srPop.key ? srPop.key : null; }, true);
+  srPress = true; srSameBox = srPop && b && b === srFindBox(srPop) ? b : null; }, true);
 // รันหลัง click ของการกดนั้น — แก้กล่องที่รอไว้ตอนนิ้วปล่อยแล้ว
 ['pointerup', 'pointercancel'].forEach(t=> document.addEventListener(t, ()=> setTimeout(()=>{ srPress = false; srPatchQ.splice(0).forEach(srPatch); }, 0), true));
-srEl('srPopName').addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); srSave('enter'); } });
+// Enter ที่ยืนยันตัวช่วยพิมพ์ (IME) ไม่ใช่บันทึก — กันแบบ #noteDlg
+srEl('srPopName').addEventListener('keydown', e=>{ if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); srSave('enter'); } });
 srEl('srPop').addEventListener('keydown', e=>{ if(e.key === 'Escape'){ e.preventDefault(); srClose(true); } });
 srEl('srPop').addEventListener('mousedown', e=>{ if(!e.target.closest('input')) e.preventDefault(); });   // กดปุ่มในช่องแล้วโฟกัสไม่หลุด
 srEl('srPop').addEventListener('focusout', ()=> setTimeout(()=>{ if(srPop && !srEl('srPop').contains(document.activeElement)) srSave('blur'); }, 0));
