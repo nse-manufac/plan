@@ -292,11 +292,12 @@ test('ข้อความตอนไม่มีการ์ดตรงก�
   expect(await empty()).toBe('ยังไม่มีใบที่ทำขั้น Assembly ครบ');
   await page.evaluate(() => { state.orders = []; });
   await pickSt(page, 'all');
-  // ไม่มีตัวกรอง → ไม่ใช่ "ตรงกับตัวกรอง" (Tess #162)
-  expect(await empty()).toBe('ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน');
+  // ไม่มีตัวกรอง → ไม่ใช่ "ตรงกับตัวกรอง" (Tess #162 · คำตามข้อตกลง 30)
+  expect(await empty()).toBe('ไม่มีใบในขั้นนี้');
 });
 
-test('ในรายการการ์ดไม่มีช่องกรอก ช่องเลือก contenteditable หรือปุ่ม · กล่องวันที่ไม่รับโฟกัสและไม่ชวนกด', async ({ page }) => {
+// ใบ 5ค พลิกตามคำตัดสิน 1ข (กล่องเป็นปุ่มพร้อมตัวจับ) — ส่วน "ไม่มีช่องกรอกในรายการ" คงเดิมครบ
+test('24 — ในรายการการ์ดไม่มีช่องกรอก ช่องเลือก หรือ contenteditable · กล่องทุกแบบเป็นปุ่ม type="button" มี aria-haspopup ชวนกด', async ({ page }) => {
   await boot(page, [order('a', 'PO-A1', 500)], []);
   const d = [await dayOf(page, -2), await dayOf(page, 0)];
   await page.evaluate(([r]) => { state.records = r; }, [[
@@ -305,18 +306,18 @@ test('ในรายการการ์ดไม่มีช่องกร�
   ]]);
   await openStatus(page);
   expect(await page.locator('#srList .sr-d').count()).toBe(5);
-  expect(await page.locator('#srList :is(input, select, textarea, button, [contenteditable], [tabindex])').count()).toBe(0);
-  const cursors = await page.$$eval('#srList .sr-d, #srList .sr-d *', es => [...new Set(es.map(e => getComputedStyle(e).cursor))]);
-  expect(cursors).not.toContain('pointer');
-  // กด Tab ไล่ทั้งหน้า — โฟกัสผ่านช่องค้นหาและตัวเลือก (ใบ 4) แต่ต้องไม่เคยตกในรายการการ์ด
+  expect(await page.locator('#srList :is(input, select, textarea, [contenteditable], [tabindex])').count()).toBe(0);
+  const b = await page.$$eval('#srList .sr-d', ds => [...new Set(ds.map(d => [d.tagName, d.type, d.getAttribute('aria-haspopup'), d.getAttribute('aria-expanded'), getComputedStyle(d).cursor].join(' ')))]);
+  expect(b).toEqual(['BUTTON button dialog false pointer']);
+  expect(await page.locator('#srList button:not(.sr-d)').count()).toBe(0);
+  // กด Tab ไล่ทั้งหน้า — ผ่านช่องค้นหา ตัวเลือก (ใบ 4) และกล่อง
   await page.locator('#srProcBtns button').first().focus();
   const seen = new Set();
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => !!document.activeElement.closest('#srList'))).toBe(false);
-    seen.add(await page.evaluate(() => document.activeElement.id));
+    seen.add(await page.evaluate(() => document.activeElement.id || (document.activeElement.classList.contains('sr-d') ? 'box' : '')));
   }
-  for (const id of ['srSearch', 'srWeek', 'srSub']) expect(seen.has(id), id).toBe(true);
+  for (const id of ['srSearch', 'srWeek', 'srSub', 'box']) expect(seen.has(id), id).toBe(true);
 });
 
 test('G3 — PO · P/N · Sub-Name · สัปดาห์ · ชื่อขั้น · ค่าดิบของยอด · เหตุผล · วันที่ดิบใน data-d แตกหน้าไม่ได้', async ({ page }) => {
@@ -565,7 +566,7 @@ test('75 — เปลี่ยนขั้นแล้วสีหัวกา�
   }
   expect(await legend.evaluate(e => e.isConnected), 'แถบสัญลักษณ์เป็น HTML คงที่ ไม่ถูกวาดใหม่').toBe(true);
   expect(await page.locator('#view-status .sr-lg li').allInnerTexts()).toEqual(
-    ['ผลิตได้', 'คีย์ไว้ว่าผลิต 0', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านไม่ได้ / วันที่ผิด', 'วันนี้']);
+    ['ผลิตได้', 'คีย์ไว้ว่าผลิต 0', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านไม่ได้ / วันที่ผิด', 'วันนี้', '✓\nตรวจแล้ว', 'ต้องตรวจใหม่']);   // ใบ 5ค เติมสองคำ
 });
 
 test('Tess #158 — ยอด 0 ที่ไม่มีเหตุผลก็หัวเทา · แถบสัญลักษณ์เรียกหัวเทาว่า "คีย์ไว้ว่าผลิต 0" ไม่อ้างว่ามีเหตุผล', async ({ page }) => {
@@ -1122,11 +1123,22 @@ test('41 — จอหน้างาน 819: ไม่มีแถบเลื�
   for (const h of m.tv) expect(h, 'ป้ายตัวตนอยู่บรรทัดเดียว').toBeLessThanOrEqual(1.5);
 });
 
-test('78 — ปุ่มที่มองเห็นในแท็บมีแค่ปุ่มขั้นกับปุ่มสถานะ · กดทุกปุ่มแล้วปุ่มนั้นถูกเลือก', async ({ page }) => {
-  await boot(page, [order('a', 'PO-A1', 100)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
+test('78 — ไม่มีปุ่มที่กดแล้วไม่มีอะไรเกิด: นอกจากกล่องมีแค่ปุ่มขั้นกับปุ่มสถานะ · กดกล่องทุกแบบเปิดช่องลงชื่อ · กดทุกปุ่มแล้วปุ่มนั้นถูกเลือก', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 100)], []);
+  const d = [await dayOf(page, -5), await dayOf(page, -4), await dayOf(page, -3), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 50, d[0]), rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน' }),
+    rec('r3', 'a', 'winding', 'abc', d[2]), rec('r4', 'a', 'winding', 80, d[3]), rec('r5', 'a', 'winding', 5, 'xyz')]]);
   await openStatus(page);
+  await pickSt(page, 'all');
+  const kinds = await page.$$eval('#srList .sr-d', ds => ds.map(x => x.className.replace('sr-d', '').trim() || 'made'));
+  expect(kinds).toEqual(['made', 'zero', 'bad', 'gap', 'over', 'bad']);   // ใบครบแล้วจบวันสุดท้ายที่คีย์ · กล่องวันนี้อยู่เทส 80
+  for (let i = 0; i < kinds.length; i++) {
+    await page.locator('#srList .sr-d').nth(i).click();
+    expect([await page.$eval('#srPop', e => !e.hidden && getComputedStyle(e).display), await page.locator('#srList .sr-d').nth(i).getAttribute('aria-expanded')], kinds[i]).toEqual(['block', 'true']);
+    await page.keyboard.press('Escape');
+  }
   const n = await page.evaluate(() => PROCESSES.length + 4);
-  const vis = () => page.$$eval('#view-status button', bs => bs.filter(b => b.offsetParent !== null).map(b => b.dataset.proc ? 'p:' + b.dataset.proc : 's:' + b.dataset.st));
+  const vis = () => page.$$eval('#view-status button:not(.sr-d)', bs => bs.filter(b => b.offsetParent !== null).map(b => b.dataset.proc ? 'p:' + b.dataset.proc : 's:' + b.dataset.st));
   const all = await vis();
   expect(all.length).toBe(n);
   for (const k of all) {
@@ -1430,7 +1442,7 @@ test('61 — คำบนจอ ในบับเบิล และในช�
   for (const w of ['ลายเซ็น', 'อนุมัติ', 'ผ่านการตรวจสอบ']) expect(all, w).not.toContain(w);
 });
 
-test('79 — ช่องลงชื่อมีใน HTML แต่ซ่อน: hidden + display:none · Tab ไม่ตกในช่อง · กดกล่องแล้วไม่มีอะไรเปิด', async ({ page }) => {
+test('79 — ช่องลงชื่อซ่อนอยู่จนกดกล่อง: hidden + display:none · Tab ไม่ตกในช่อง', async ({ page }) => {
   await boot(page, [order('a', 'PO-A1', 500)], [rec('r1', 'a', 'winding', 10, '2026-11-04')]);
   await openStatus(page);
   const p = await page.$eval('#srPop', e => ({ hidden: e.hidden, disp: getComputedStyle(e).display, role: e.getAttribute('role'),
@@ -1442,15 +1454,13 @@ test('79 — ช่องลงชื่อมีใน HTML แต่ซ่อ�
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement.closest('#srPop'))).toBe(false);
   }
-  await page.locator('#srList .sr-d').first().click();
-  expect(await page.$eval('#srPop', e => e.hidden && getComputedStyle(e).display === 'none')).toBe(true);
 });
 
 test('Tess #162 — ข้อความว่าง: ทั้งหมด + ไม่มีตัวกรอง ไม่ขึ้น "ตรงกับตัวกรอง" · มีตัวกรองแล้วขึ้น', async ({ page }) => {
   await boot(page, [order('a', 'PO-A1', 100, { status: 'closed' })], []);
   await openStatus(page);
   await pickSt(page, 'all');
-  expect(await page.locator('#srList .sr-empty').innerText()).toBe('ยังไม่มีข้อมูล — กรุณานำเข้าแผนงานก่อน');
+  expect(await page.locator('#srList .sr-empty').innerText()).toBe('ไม่มีใบในขั้นนี้');   // ข้อตกลง 30
   await typeSearch(page, 'PO-ไม่มี');
   expect(await page.locator('#srList .sr-empty').innerText()).toBe('ไม่มีใบที่ตรงกับตัวกรอง');
 });
@@ -1464,4 +1474,276 @@ test('Tess #162 — พิมพ์ค้นหาแล้วสลับแท
   expect(await page.getAttribute('#srList', 'aria-busy')).toBe('false');
   await openStatus(page);
   expect((await cards(page)).map(c => c.ids[0])).toEqual(['PO: PO-A1']);
+});
+
+// ── ใบ 5ค: กดกล่องลงชื่อ (3-grant §12.12 เทส 63–72 · 80 · Tess #164) ──────────
+const popState = page => page.$eval('#srPop', e => ({ open: !e.hidden && getComputedStyle(e).display !== 'none',
+  h: [...e.querySelectorAll('#srPopH span')].map(s => s.textContent), v: e.querySelector('#srPopV').textContent,
+  m: e.querySelector('#srPopM').innerText, name: e.querySelector('#srPopName').value }));
+const focusIs = page => page.evaluate(() => { const a = document.activeElement;
+  return a.id || (a.classList.contains('sr-d') ? 'box:' + [...a.closest('.sr-c').querySelectorAll('.sr-d')].indexOf(a) : a.tagName); });
+const box = (page, i, card = 1) => page.locator(`#srList .sr-c:nth-child(${card}) .sr-d`).nth(i);
+/** นับการเขียน: ห่อ saveState กับ doSync ด้วยตัวนับ (ฟังก์ชันระดับบนสุด ผู้เรียกหาชื่อตอนเรียก) */
+const countWrites = page => page.evaluate(() => { window.__w = { save: 0, sync: 0 };
+  const s = saveState, d = doSync; window.saveState = function () { __w.save++; return s.apply(this, arguments); };
+  window.doSync = function () { __w.sync++; return d.apply(this, arguments); }; });
+const writes = page => page.evaluate(() => window.__w);
+const toastText = page => page.evaluate(() => { const t = document.getElementById('toast'); return t.classList.contains('show') ? t.textContent : ''; });
+const scene3 = async (page) => {
+  await boot(page, [order('a', 'PO-A1', 5000)], []);
+  const d = [await dayOf(page, -3), await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 50, d[0]), rec('r2', 'a', 'winding', 0, d[1], { note: 'รองาน' }),
+    rec('r3', 'a', 'winding', 140, d[2])]]);
+  return d;
+};
+
+test('63 — กดกล่องแล้วช่องเปิดใต้กล่อง เคอร์เซอร์ในช่อง บอกวัน ขั้น PO ยอด · Enter บันทึก ชื่อขึ้น โฟกัสกลับกล่อง · แป้นพิมพ์เปิดได้ Esc ปิด', async ({ page }) => {
+  const d = await scene3(page);
+  await openStatus(page);
+  await box(page, 1).click();
+  const full = await page.evaluate(x => srDay(x).full, d[1]);
+  expect(await popState(page)).toEqual({ open: true, h: [full, 'Winding', 'PO-A1'], v: 'ยอด 0 เหตุผล: รองาน', m: '', name: '' });
+  expect(await focusIs(page)).toBe('srPopName');
+  expect(await box(page, 1).getAttribute('aria-expanded')).toBe('true');
+  const [b, p] = [await box(page, 1).boundingBox(), await page.locator('#srPop').boundingBox()];
+  expect(p.y).toBeGreaterThanOrEqual(b.y + b.height);
+  expect(Math.abs(p.x - b.x)).toBeLessThanOrEqual(1);
+  await page.keyboard.type('  ผู้ตรวจ   ก ');
+  await page.keyboard.press('Enter');
+  expect((await popState(page)).open).toBe(false);
+  expect((await feet(page))[1]).toBe('ok:✓ ผู้ตรวจ ก');
+  expect(await focusIs(page)).toBe('box:1');
+  expect(await box(page, 1).getAttribute('aria-expanded')).toBe('false');
+  expect(await toastText(page), 'บันทึกสำเร็จไม่ขึ้นข้อความ').toBe('');
+  const rows = await page.evaluate(() => JSON.parse(JSON.stringify(state.dayChecks)));
+  expect(rows.map(r => [r.id, r.checker, r.qtyAt, r._dirty])).toEqual([[`a|winding|${d[1]}`, 'ผู้ตรวจ ก', '0', true]]);
+  // แป้นพิมพ์: Enter/Space บนกล่องเปิด · Esc ปิดแล้วโฟกัสกลับกล่อง (G2)
+  for (const k of ['Enter', ' ']) {
+    await box(page, 0).focus();
+    await page.keyboard.press(k);
+    expect((await popState(page)).open, k).toBe(true);
+    await page.keyboard.press('Escape');
+    expect((await popState(page)).open).toBe(false);
+    expect(await focusIs(page)).toBe('box:0');
+  }
+});
+
+test('64 — ออกจากช่อง = บันทึก · Esc และยกเลิก = ไม่บันทึก · ช่องว่างไม่ลบชื่อเดิม · เปิดแล้วปิดไม่เขียนอะไร · ชื่อเดิมไม่เขียน · กดบันทึกซ้ำเร็ว ๆ ได้แถวเดียว', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await countWrites(page);
+  // เปิดแล้วปิดโดยไม่พิมพ์ — Esc · ยกเลิก · ออกจากช่อง
+  await box(page, 0).click(); await page.keyboard.press('Escape');
+  await box(page, 0).click(); await page.click('#srPopCancel');
+  expect(await focusIs(page)).toBe('box:0');
+  await box(page, 0).click(); await page.click('#view-status h2');
+  await page.waitForTimeout(50);
+  expect(await writes(page)).toEqual({ save: 0, sync: 0 });
+  // Esc กับยกเลิกทิ้งชื่อที่พิมพ์
+  await box(page, 0).click(); await page.keyboard.type('ไม่บันทึก'); await page.keyboard.press('Escape');
+  await box(page, 0).click(); await page.keyboard.type('ไม่บันทึก'); await page.click('#srPopCancel');
+  expect(await page.evaluate(() => state.dayChecks.length)).toBe(0);
+  // ออกจากช่อง = บันทึก
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก'); await page.click('#view-status h2');
+  await expect.poll(() => feet(page).then(f => f[0])).toBe('ok:✓ ผู้ตรวจ ก');
+  expect(await writes(page)).toEqual({ save: 1, sync: 1 });
+  // ช่องว่างไม่ลบชื่อเดิม · ชื่อเดิมไม่เขียน
+  await box(page, 0).click();
+  expect((await popState(page)).name, 'กล่องตรวจแล้ว ช่องมีชื่อเดิม').toBe('ผู้ตรวจ ก');
+  expect((await popState(page)).m).toContain('ลงไว้แล้ว: ผู้ตรวจ ก');
+  await page.fill('#srPopName', '   '); await page.keyboard.press('Enter');
+  expect(await toastText(page)).toBe('ช่องว่าง ไม่ได้บันทึก · ชื่อเดิมยังอยู่');
+  await box(page, 0).click(); await page.keyboard.press('Enter');
+  expect(await toastText(page)).toBe('ชื่อเดิม ไม่มีอะไรเปลี่ยน');
+  await box(page, 1).click(); await page.click('#srPopSave');
+  expect(await toastText(page)).toBe('ช่องว่าง ไม่ได้บันทึก');
+  expect(await writes(page)).toEqual({ save: 1, sync: 1 });
+  expect((await feet(page))[0]).toBe('ok:✓ ผู้ตรวจ ก');
+  // กดบันทึกสองครั้งติด และ Enter สองครั้งในงานเดียว — แถวเดียว เขียนครั้งเดียว
+  await box(page, 1).click(); await page.keyboard.type('ผู้ตรวจ ข');
+  await page.locator('#srPopSave').dblclick();
+  await box(page, 2).click(); await page.keyboard.type('ผู้ตรวจ ค');
+  await page.evaluate(() => { const i = document.getElementById('srPopName'), k = () => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); k(); k(); });
+  expect(await page.evaluate(() => state.dayChecks.map(c => c.checker))).toEqual(['ผู้ตรวจ ก', 'ผู้ตรวจ ข', 'ผู้ตรวจ ค']);
+  expect(await writes(page)).toEqual({ save: 3, sync: 3 });
+});
+
+test('65 — ชื่อเดิมบนกล่องต้องตรวจใหม่ = ลงใหม่ ป้ายหาย · พิมพ์ทับ = แถวเดิม id createdAt คง', async ({ page }) => {
+  const d = await scene3(page);
+  await setChecks(page, [chk('a', 'winding', d[2], 'ผู้ตรวจ ก', '120')]);
+  await openStatus(page);
+  expect((await recBadge(page)).text).toBe('⚠ ต้องตรวจใหม่ 1 วัน');
+  await box(page, 2).click();
+  const p = await popState(page), when = await page.evaluate(() => srWhen('2026-12-01T02:05:00.000Z'));
+  expect(p.name, 'กล่องต้องตรวจใหม่ ช่องว่าง').toBe('');
+  expect(p.m).toBe(`⚠ ยอดเปลี่ยนหลังตรวจ ต้องตรวจใหม่\nตอนตรวจ 120 (ผู้ตรวจ ก ${when})\nตอนนี้ 140`);
+  await page.keyboard.type('ผู้ตรวจ ก'); await page.keyboard.press('Enter');
+  expect((await feet(page))[2]).toBe('ok:✓ ผู้ตรวจ ก');
+  expect((await recBadge(page)).disp).toBe('none');
+  await box(page, 2).click(); await page.fill('#srPopName', 'ผู้ตรวจ ข'); await page.keyboard.press('Enter');
+  const rows = await page.evaluate(() => JSON.parse(JSON.stringify(state.dayChecks)));
+  expect(rows.map(r => [r.id, r.createdAt, r.checker, r.qtyAt])).toEqual([[`a|winding|${d[2]}`, '2026-12-01T02:05:00.000Z', 'ผู้ตรวจ ข', '140']]);
+});
+
+test('66 — ลงชื่อไม่แตะ state ส่วนอื่นนอก dayChecks แม้ตัวอักษรเดียว · ไม่ใช้ note · deviceName ของรายการไม่เปลี่ยน', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  const snap = () => page.evaluate(() => JSON.stringify(Object.assign({}, state, { dayChecks: null })));
+  const before = await snap();
+  for (const i of [0, 1, 2, 3]) { await box(page, i).click(); await page.keyboard.type('ผู้ตรวจ ' + i); await page.keyboard.press('Enter'); }
+  expect(await page.evaluate(() => state.dayChecks.length)).toBe(4);
+  expect(await snap()).toBe(before);
+});
+
+test('67 — หลังบันทึก การ์ดอื่นและกล่องอื่นเป็นตัวเดิม · เรียก renderStatusReport() ต่อ กล่องที่ลงชื่อยังเป็นตัวเดิม (srMemo ของการ์ดถูกอัปเดต)', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000), order('b', 'PO-B2', 5000)], []);
+  const d = [await dayOf(page, -2), await dayOf(page, -1)];
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 5, d[0]), rec('r2', 'a', 'winding', 6, d[1]), rec('b1', 'b', 'winding', 7, d[0])]]);
+  await openStatus(page);
+  await page.evaluate(() => { window.__els = [...document.querySelectorAll('#srList .sr-c, #srList .sr-d')]; });
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก'); await page.keyboard.press('Enter');
+  const same = () => page.evaluate(() => { const now = [...document.querySelectorAll('#srList .sr-c, #srList .sr-d')]; return now.length === __els.length && now.every((e, i) => e === __els[i]); });
+  expect(await same(), 'หลังบันทึก').toBe(true);
+  await page.evaluate(() => renderStatusReport()); await srSettle(page);
+  expect(await same(), 'วาดต่อแล้วกล่องที่ลงชื่อยังเป็นตัวเดิม').toBe(true);
+  expect((await feet(page))[0]).toBe('ok:✓ ผู้ตรวจ ก');
+});
+
+test('68 — กดกล่องแถวล่างขณะช่องของกล่องแถวบนเปิดอยู่: บันทึกกล่องแรกและเปิดกล่องใหม่ในการกดครั้งเดียว (เมาส์และจอสัมผัส)', async ({ browser }) => {
+  for (const touch of [false, true]) {
+    const ctx = await browser.newContext({ hasTouch: touch });
+    const page = await ctx.newPage();
+    await boot(page, [order('a', 'PO-A1', 5000000)], []);
+    const d = [];
+    for (let n = -20; n < 0; n++) d.push(await dayOf(page, n));
+    await page.evaluate(([r]) => { state.records = r; }, [d.map((x, i) => rec('r' + i, 'a', 'winding', 10 + i, x))]);
+    await page.setViewportSize({ width: 819, height: 900 });
+    await openStatus(page);
+    await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก');
+    // กล่องแถวที่สองที่ช่องลงชื่อไม่บัง (ช่องกว้าง 280 ชิดซ้ายใต้กล่องแรก)
+    const right = (await page.locator('#srPop').boundingBox()).x + 290;
+    const rs = await page.$$eval('#srList .sr-d', ds => ds.map(x => [x.getBoundingClientRect().top, x.getBoundingClientRect().left]));
+    const low = rs.findIndex(([t, l]) => t > rs[0][0] + 20 && l > right);
+    expect(low, 'ต้องมีกล่องแถวที่สองที่ช่องไม่บัง').toBeGreaterThan(0);
+    const b = await box(page, low).boundingBox(), x = b.x + b.width / 2, y = b.y + 12;   // วัดก่อนกด
+    if (touch) await page.touchscreen.tap(x, y);
+    else {
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.waitForTimeout(80);
+      expect((await feet(page))[0], 'ระหว่างกดค้าง กล่องแรกยังไม่ถูกแก้ (แถวล่างไม่เลื่อน)').toBe(null);
+      await page.mouse.up();
+    }
+    await expect.poll(() => feet(page).then(f => f[0])).toBe('ok:✓ ผู้ตรวจ ก');
+    const p = await popState(page);
+    expect([p.open, p.h[0]], touch ? 'จอสัมผัส' : 'เมาส์').toEqual([true, await page.evaluate(x => srDay(x).full, d[low])]);
+    expect(await box(page, low).getAttribute('aria-expanded')).toBe('true');
+    await ctx.close();
+  }
+});
+
+test('69 — รอบซิงค์ขณะพิมพ์: ข้อความ โฟกัส เคอร์เซอร์อยู่ครบ ช่องเกาะกล่องเดิม · ยอดเปลี่ยนระหว่างพิมพ์ บันทึกแล้วขึ้นต้องตรวจใหม่ทันที', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await box(page, 2).click(); await page.keyboard.type('ผู้ตรวจ กข');
+  await page.evaluate(() => document.getElementById('srPopName').setSelectionRange(3, 3));
+  await page.evaluate(() => { state.records.find(r => r.id === 'r3').qty = 150; state.records.find(r => r.id === 'r1').qty = 55; renderAll(); });
+  await srSettle(page);
+  expect(await page.evaluate(() => { const i = document.getElementById('srPopName'); return [document.activeElement === i, i.value, i.selectionStart]; }))
+    .toEqual([true, 'ผู้ตรวจ กข', 3]);
+  expect(await box(page, 2).getAttribute('aria-expanded')).toBe('true');
+  expect((await popState(page)).open).toBe(true);
+  await page.keyboard.press('Enter');
+  expect((await feet(page))[2]).toBe('re:⚠ ต้องตรวจใหม่140 → 150');
+  expect(await page.evaluate(() => state.dayChecks[0].qtyAt), 'ยอดตอนตรวจ = ค่าตอนเปิดช่อง').toBe('140');
+});
+
+test('70 — กล่องหายจากรายการขณะพิมพ์: ช่องปิด ไม่บันทึก มีข้อความบอก', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก');
+  await page.evaluate(() => { state.orders[0].status = 'closed'; renderAll(); });
+  await srSettle(page);
+  expect((await popState(page)).open).toBe(false);
+  expect(await toastText(page)).toBe('กล่องที่กำลังลงชื่อไม่อยู่ในรายการแล้ว · ยังไม่ได้บันทึก');
+  expect(await page.evaluate(() => state.dayChecks.length)).toBe(0);
+});
+
+test('71 — กล่องขวาสุดที่จอ 819: ช่องไม่ล้นขอบ อยู่ในจอ', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000000)], []);
+  const d = [];
+  for (let n = -12; n < 0; n++) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [d.map((x, i) => rec('r' + i, 'a', 'winding', 10, x))]);
+  await page.setViewportSize({ width: 819, height: 900 });
+  await openStatus(page);
+  const xs = await page.$$eval('#srList .sr-d', ds => ds.map(x => x.getBoundingClientRect().right));
+  await box(page, xs.indexOf(Math.max(...xs))).click();
+  const m = await page.evaluate(() => { const p = document.getElementById('srPop').getBoundingClientRect(), v = document.getElementById('view-status').getBoundingClientRect();
+    return { in: p.left >= v.left && p.right <= v.right && p.right <= innerWidth, w: Math.round(p.width), doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth }; });
+  expect(m).toEqual({ in: true, w: 280, doc: true });
+});
+
+test('80 — กล่องวันนี้ที่เปิดช่อง: กรอบโฟกัสไม่ถูกกรอบวันนี้บัง · แถบสัญลักษณ์มีคำ ตรวจแล้ว และ ต้องตรวจใหม่', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 500)], []);
+  const t = await dayOf(page, 0);
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', 5, t)]]);
+  await openStatus(page);
+  await page.locator('#srList .sr-d.today').click();
+  const s = await page.$eval('#srList .sr-d.today', b => [getComputedStyle(b).outlineStyle, getComputedStyle(b).outlineWidth, getComputedStyle(b).boxShadow]);
+  expect(s[0]).not.toBe('none');
+  expect(s[1]).toBe('3px');
+  expect(s[2]).toContain('2px');
+  expect(await page.locator('#view-status .sr-lg li').allInnerTexts()).toEqual(
+    ['ผลิตได้', 'คีย์ไว้ว่าผลิต 0', 'ไม่มียอด', 'เกินยอดสั่ง', 'อ่านไม่ได้ / วันที่ผิด', 'วันนี้', '✓\nตรวจแล้ว', 'ต้องตรวจใหม่']);
+});
+
+test('ช่องลงชื่อ G3 — PO ชื่อเดิม ชื่อเครื่อง ค่าดิบ และวันที่ผิด แตกช่องไม่ได้', async ({ page }) => {
+  const x = n => `"><img src=x onerror="window.__sr6=${n}">`;
+  await boot(page, [order('a', x(1), 500)], []);
+  const d = await dayOf(page, -1);
+  await page.evaluate(([r]) => { state.records = r; }, [[rec('r1', 'a', 'winding', x(2), d), rec('r2', 'a', 'winding', 5, x(3))]]);
+  await setChecks(page, [chk('a', 'winding', d, x(4), x(2), { deviceName: x(5) })]);
+  await openStatus(page);
+  await box(page, 0).click();
+  const p = await popState(page);
+  expect(p.h[2]).toBe(x(1));
+  expect(p.v).toBe(`ยอด "${x(2)}" อ่านเป็นตัวเลขไม่ได้`);
+  expect(p.m).toContain('ลงไว้แล้ว: ' + x(4));
+  expect(p.m).toContain('เครื่อง ' + x(5));
+  await page.keyboard.press('Escape');
+  await page.locator('#srList .sr-d.bad').last().click();
+  expect((await popState(page)).h[0]).toBe(`วันที่ผิด "${x(3)}"`);
+  expect(await page.locator('#view-status img').count()).toBe(0);
+  expect(await page.evaluate(() => window.__sr6)).toBeUndefined();
+});
+
+test('Tess #164 — ค่าเดาความสูงการ์ดนับแถวชื่อและแถบต้องตรวจใหม่ · หัวการ์ดไม่นับกล่องวันที่ผิดเป็นวัน', async ({ page }) => {
+  await boot(page, [order('a', 'PO-A1', 5000000), order('b', 'PO-B2', 5000000)], []);
+  const d = [];
+  for (let n = -40; n <= 0; n++) d.push(await dayOf(page, n));
+  await page.evaluate(([r]) => { state.records = r; }, [d.slice(0, 40).map((x, i) => rec('r' + i, 'a', 'winding', 10, x))
+    .concat([rec('b1', 'b', 'winding', 7, d[38]), rec('b2', 'b', 'winding', 8, 'xyz')])]);
+  await setChecks(page, d.map((x, i) => chk('a', 'winding', x, 'ผู้ตรวจ ก', i % 9 ? (i < 40 ? '10' : '') : '99'))
+    .concat([chk('b', 'winding', 'xyz', 'ผู้ตรวจ ข', '9')]));
+  await page.setViewportSize({ width: 819, height: 900 });
+  await openStatus(page);
+  const m = await page.$eval('#srList .sr-c', c => [parseFloat(c.style.containIntrinsicSize.replace('auto', '')), c.getBoundingClientRect().height]);
+  expect(Math.abs(m[0] - m[1]) / m[1], `เดา ${m[0]} จริง ${m[1]}`).toBeLessThan(0.08);
+  // ใบ b: กล่องวันที่ผิดต้องตรวจใหม่ — แถบของกล่องยังขึ้น แต่หัวการ์ดนับ "วัน" จึงไม่นับ
+  expect((await feet(page, 2)).pop()).toBe('re:⚠ ต้องตรวจใหม่9 → 8');
+  expect((await recBadge(page, 2)).disp).toBe('none');
+});
+
+test('กดกล่องที่เปิดช่องอยู่ซ้ำ = บันทึกแล้วปิด ไม่เปิดซ้ำ · รอบซิงค์แก้การ์ดที่โฟกัสกล่องอยู่ โฟกัสไม่หลุด (G2)', async ({ page }) => {
+  await scene3(page);
+  await openStatus(page);
+  await box(page, 0).click(); await page.keyboard.type('ผู้ตรวจ ก');
+  await box(page, 0).click();
+  await expect.poll(() => feet(page).then(f => f[0])).toBe('ok:✓ ผู้ตรวจ ก');
+  await page.waitForTimeout(50);
+  expect((await popState(page)).open, 'กดกล่องเดิม = ปิด ไม่เปิดซ้ำ').toBe(false);
+  expect(await focusIs(page)).toBe('box:0');
+  await page.evaluate(() => { state.records.find(r => r.id === 'r3').qty = 999; renderAll(); });
+  await srSettle(page);
+  expect(await page.locator('#srList .sr-c').first().textContent()).toContain('999');
+  expect(await focusIs(page), 'การ์ดถูกวาดใหม่ โฟกัสต้องกลับกล่องเดิม').toBe('box:0');
 });

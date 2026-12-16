@@ -240,7 +240,7 @@ test('saveDayCheck พิมพ์ทับแถวเดิม — id createdA
   expect(n.createdAt, 'แถวใหม่ต้องมี createdAt').toBe(n.updatedAt);
 });
 
-test('ด่านอยู่ใน saveDayCheck เอง (Tess #163) — id คิดจาก oid|proc|date · ชื่อยุบเว้นวรรคตัดที่ 40 · ว่างไม่เขียน · qtyAt เป็นข้อความ', async ({ page }) => {
+test('ด่านอยู่ใน saveDayCheck เอง (Tess #163 · #164) — id คิดจาก oid|proc|date · ชื่อยุบเว้นวรรค · ว่างและยาวเกิน 40 ไม่เขียน · qtyAt date เป็นข้อความ', async ({ page }) => {
   const gs = loadGs();
   await open(page, gs, { sync: false });
   const got = await page.evaluate(([oid, d]) => {
@@ -249,15 +249,19 @@ test('ด่านอยู่ใน saveDayCheck เอง (Tess #163) — id �
     out.push(saveDayCheck(oid, 'winding', d, null, '120'));
     out.push(state.dayChecks.length);
     out.push(saveDayCheck(oid, 'winding', d, '  ผู้ตรวจ \n\t  สมมติ  ', 120));
-    out.push(saveDayCheck(oid, 'trim', 'abc', 'ก'.repeat(60), null));   // กล่องวันที่ผิดใช้วันที่ดิบ
+    out.push(saveDayCheck(oid, 'trim', 'abc', 'ก'.repeat(41), null));   // ยาวเกิน — ตีกลับ ไม่ตัดเงียบ (Tess #164)
+    out.push(saveDayCheck(oid, 'trim', 'abc', ' ' + 'ก'.repeat(40) + ' ', null));   // กล่องวันที่ผิดใช้วันที่ดิบ
+    out.push(saveDayCheck(oid, 'trim', 20261210, 'ผู้ตรวจสมมติ', '5'));   // date ที่เป็นตัวเลขเก็บเป็นข้อความ
     return { out, rows: JSON.parse(JSON.stringify(state.dayChecks)) };
   }, [ORDER.id, DAY]);
   expect(got.out.slice(0, 3)).toEqual([{ ok: false, why: 'noName' }, { ok: false, why: 'noName' }, 0]);
-  expect(got.out.slice(3)).toEqual([{ ok: true }, { ok: true }]);
+  expect(got.out.slice(3)).toEqual([{ ok: true }, { ok: false, why: 'nameLong' }, { ok: true }, { ok: true }]);
   expect(got.rows.map(r => [r.id, r.checker, r.qtyAt, typeof r.qtyAt])).toEqual([
     [KEY, 'ผู้ตรวจ สมมติ', '120', 'string'],
-    [`${ORDER.id}|trim|abc`, 'ก'.repeat(40), '', 'string']
+    [`${ORDER.id}|trim|abc`, 'ก'.repeat(40), '', 'string'],
+    [`${ORDER.id}|trim|20261210`, 'ผู้ตรวจสมมติ', '5', 'string']
   ]);
+  expect(got.rows[2].date).toBe('20261210');
   expect(await badge(page)).toBe('ยังไม่เชื่อมต่อ');
 });
 
@@ -274,4 +278,29 @@ test('ชื่อจากเครื่องอื่นอย่างเ�
   gs.api.doPushRows('DayChecks', [CHK({ checkedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })], 'เครื่องอื่น');
   await syncNow(page);
   await expect(box.locator('.sr-ft.ok')).toHaveText('✓ ผู้ตรวจสมมติ');
+});
+
+test('72 — ลงชื่อจากจอแล้วป้ายขึ้นรอส่ง 1 · ยอด "1,250" ไปถึงชีตเป็นข้อความเดิม · ซิงค์แล้วอีกหน้าเห็นชื่อบนกล่อง', async ({ page, browser }) => {
+  const gs = loadGs();
+  const r = { id: 'r-demo-1', date: DAY, orderId: ORDER.id, process: 'winding', qty: '1,250', note: '', deviceName: 'เครื่องทดสอบ',
+    createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', voided: false };
+  await open(page, gs, { extra: { records: [r] } });
+  await page.click('.tab-btn[data-tab="status"]');
+  await page.click('#srStatus button[data-st="all"]');   // ยอด "1,250" อ่านไม่ได้ → ใบอยู่กลุ่มยังไม่เริ่ม
+  await page.evaluate(() => { syncing = true; });   // กันรอบซิงค์ไว้ดูป้าย
+  await page.locator(`#srList .sr-d[data-d="${DAY}"]`).click();
+  await page.keyboard.type('ผู้ตรวจสมมติ');
+  await page.keyboard.press('Enter');
+  expect(await badge(page)).toBe('รอส่ง 1');
+  await page.evaluate(() => { syncing = false; });
+  await syncNow(page);
+  const row = gs.api.doPullRows('DayChecks', '').rows[0];
+  expect([row.id, row.checker, row.qtyAt, typeof row.qtyAt]).toEqual([KEY, 'ผู้ตรวจสมมติ', '1,250', 'string']);
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await open(p2, gs, { device: 'เครื่องที่สอง', extra: { records: [r] } });
+  await p2.click('.tab-btn[data-tab="status"]');
+  await p2.click('#srStatus button[data-st="all"]');
+  await expect(p2.locator(`#srList .sr-d[data-d="${DAY}"] .sr-ft.ok`)).toHaveText('✓ ผู้ตรวจสมมติ');
+  await ctx.close();
 });

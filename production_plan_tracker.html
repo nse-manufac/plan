@@ -205,7 +205,7 @@
   /* แท็บสถานะการผลิตรายขั้น (12–13 ธ.ค. 2569) — ทุกกฎอยู่ใต้ #view-status และคลาส sr- (`.pc` `.d` มีในแอปแล้ว)
      ตัวหนังสือ ≥ 14 px ไม่มีเทาจาง · กล่องเป็น div กดไม่ได้ (ไม่มี pointer/hover) · ห้าม color-mix() (Chrome 111+)
      สีขั้นมาจาก renderStatusReport() เป็น --sr-card (หัวการ์ด) --sr-day (หัววันที่ผลิตได้) · ค่าข้างล่างคือเทาไว้ก่อนสคริปต์ตั้ง */
-  #view-status{--sr-card:#eceef1;--sr-day:#e5e7eb;}
+  #view-status{--sr-card:#eceef1;--sr-day:#e5e7eb;position:relative;}   /* relative = กรอบอ้างอิงของช่องลงชื่อ #srPop */
   #view-status h2{font-size:18px;font-weight:600;line-height:24px;margin:0 0 16px;}
   #view-status .btn{font-size:15px;padding:8px 16px;}
   #view-status .sr-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0;}
@@ -235,7 +235,9 @@
   #view-status .sr-days{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;}
   /* ตั้ง font/padding/border/text-align เองครบ ไม่พึ่งค่าตั้งต้นของ div — ใบ 5ค สลับเป็น button แล้วหน้าตาต้องไม่ขยับ */
   #view-status .sr-d{display:flex;flex-direction:column;width:100px;box-sizing:border-box;margin:0;padding:0;font:inherit;font-size:14px;line-height:20px;
-    color:#1f2937;text-align:center;border:1px solid #c9d0da;border-radius:8px;overflow:hidden;background:#fff;}
+    color:#1f2937;text-align:center;border:1px solid #c9d0da;border-radius:8px;overflow:hidden;background:#fff;-webkit-appearance:none;appearance:none;cursor:pointer;}
+  /* ใบ 5ค กล่องเป็นปุ่ม: กรอบโฟกัส/ช่องเปิดเป็น outline น้ำเงิน — กรอบวันนี้เป็น box-shadow จึงไม่บังกัน (Mira 15.10 ข้อ 7) */
+  #view-status .sr-d:hover{outline:2px solid #2563eb;outline-offset:1px;} #view-status .sr-d:focus-visible,#view-status .sr-d[aria-expanded="true"]{outline:3px solid #2563eb;outline-offset:2px;}
   #view-status .sr-d.zero,#view-status .sr-d.bad{width:auto;min-width:100px;max-width:176px;}
   #view-status .sr-h{display:block;padding:4px 8px;white-space:nowrap;background:var(--sr-day);border-bottom:1px solid rgba(0,0,0,.15);}
   #view-status .sr-q{display:block;font-size:20px;font-weight:600;line-height:24px;padding:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
@@ -265,6 +267,7 @@
   #srPop[hidden]{display:none;}
   #srPopH{display:flex;flex-wrap:wrap;gap:0 12px;color:#374151;} #srPopV{font-size:16px;font-weight:600;line-height:24px;margin:4px 0 12px;font-variant-numeric:tabular-nums;}
   #srPop label{display:block;font-weight:600;color:#374151;margin-bottom:4px;} #srPop input{width:100%;box-sizing:border-box;font-size:16px;padding:8px 12px;}
+  #srPopM b,#srPopM .sr-warn{color:#1f2937;font-weight:600;} #view-status .sr-ck{flex:none;width:24px;text-align:center;color:#166534;font-weight:600;} #view-status .sr-sw.re{background:#1f2937;border-color:#1f2937;}
   #srPop .sr-pb{display:flex;gap:8px;margin-top:12px;} #srPopM{margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb;color:#374151;} #srPopM:empty{display:none;}
   #view-status .sr-sw.bad{background:repeating-linear-gradient(135deg,#fecaca 0 3px,#f87171 3px 6px);border:1px dashed #b91c1c;}
   #dayTable tfoot td{font-weight:700;background:var(--gray-light);position:sticky;bottom:0;z-index:1;}
@@ -820,7 +823,8 @@
       <label for="srWeek">สัปดาห์</label><select id="srWeek"><option value="">ทั้งหมด</option></select>
       <label for="srSub">Sub-Name</label><select id="srSub"><option value="">ทั้งหมด</option></select></div>
     <ul class="sr-lg" aria-label="ความหมายของสีหัววันที่"><li><span class="sr-sw" aria-hidden="true"></span>ผลิตได้</li><li><span class="sr-sw zero" aria-hidden="true"></span>คีย์ไว้ว่าผลิต 0</li>
-      <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านไม่ได้ / วันที่ผิด</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li></ul>
+      <li><span class="sr-sw gap" aria-hidden="true"></span>ไม่มียอด</li><li><span class="sr-sw over" aria-hidden="true"></span>เกินยอดสั่ง</li><li><span class="sr-sw bad" aria-hidden="true"></span>อ่านไม่ได้ / วันที่ผิด</li><li><span class="sr-sw today" aria-hidden="true"></span>วันนี้</li>
+      <li><span class="sr-ck" aria-hidden="true">✓</span>ตรวจแล้ว</li><li><span class="sr-sw re" aria-hidden="true"></span>ต้องตรวจใหม่</li></ul>
     <div id="srList"></div>
     <div id="srPop" role="dialog" aria-label="ลงชื่อผู้ตรวจ" hidden><div id="srPopH"></div><div id="srPopV"></div>
       <label for="srPopName">ชื่อผู้ตรวจ</label><input id="srPopName" type="text" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ">
