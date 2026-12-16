@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- เลขรุ่นของโปรแกรม ประกาศที่นี่ที่เดียว โค้ดอ่านจากตรงนี้ (INVARIANTS F4)
      คนละเรื่องกับ state.version ที่เป็นเวอร์ชันของโครงสร้างข้อมูลในเครื่อง — ห้ามเอามาปนกัน -->
-<meta name="app-version" content="2026-12-15.5">
+<meta name="app-version" content="2026-12-15.6">
 <title>ระบบติดตามแผนงาน Production &amp; Dashboard WIP</title>
 <style>
   :root{
@@ -314,11 +314,15 @@
   .modal.note-dlg{padding:0;display:flex;flex-direction:column;max-height:calc(100vh - 24px);}
   .note-dlg h3{font-size:16px;margin:0;} .nd-sub,.nd-meta,.nd-msg,.nd-foot span{font-size:12.5px;}
   .nd-head{padding:14px 18px 10px;border-bottom:1px solid var(--border);} .nd-sub,.nd-meta{color:var(--text-dim);} .nd-msg{color:var(--red);}
-  .nd-body{padding:12px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
+  .nd-body{flex:0 1 auto;padding:12px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
   .nd-bar{font-size:13px;padding:7px 10px;border-radius:6px;background:#f3f4f6;} .nd-bar.bad{background:#fef2f2;color:var(--red);}
   .nd-row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;} .nd-row label{display:block;font-size:13px;margin-bottom:3px;}
   .nd-row input,.nd-row textarea{width:100%;box-sizing:border-box;font:inherit;font-size:15px;height:36px;padding:5px 8px;}
   .nd-row textarea{height:58px;resize:vertical;} .nd-row .bad{border-color:var(--red);} .note-dlg [hidden]{display:none;} /* grid ชนะ [hidden] */
+  .nd-bar.warn{background:var(--amber-light);color:#92400e;} .nd-msg.warn{color:#92400e;} .nd-meta{display:flex;justify-content:space-between;gap:8px;} .nd-cnt.full{color:var(--red);font-weight:600;}
+  .nd-hist{--nd-lh:18px;flex:1 100000 auto;min-height:calc(1px + 8px + var(--nd-lh) + 2px + 56px);/* ประวัติหดก่อน (ตัวคูณ 100000 = ส่วนบนไม่หดเลย) จนเหลือขั้นต่ำ = เส้นขอบ 1 + หัว (8 + บรรทัด + 2) + รายการ 56 · แล้วส่วนบนจึงหดและเลื่อนในตัว (จอเตี้ย · Tess #161) · ขั้นต่ำคิดจากความสูงบรรทัดของหัวที่ล็อกไว้ ห้ามกลับไปใช้เลขเดา — ฟอนต์ไทยแต่ละเครื่องสูงไม่เท่ากัน (84px เดิมล้น 4px ที่เครื่อง Tess · Tess #161 รอบ 3) · #ndAfter อยู่นอกกล่องนี้ (Tess #161 รอบ 2) */display:flex;flex-direction:column;border-top:1px solid var(--border);} .nd-hh{display:flex;justify-content:space-between;padding:8px 18px 2px;line-height:var(--nd-lh);white-space:nowrap;font-size:13px;font-weight:600;color:var(--text-dim);}
+  .nd-list{flex:1 1 auto;min-height:56px;overflow:auto;list-style:none;margin:0;padding:0 18px 6px;} .nd-list li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid #eef0f4;font-size:13px;line-height:1.4;}
+  .nd-hl{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:8px;} .nd-hl span{overflow-wrap:anywhere;} .nd-hl .by{font-size:12.5px;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis;} .nd-hl span:first-child,.nd-list li>span,.nd-hl .by{color:var(--text-dim);} .nd-list .none{color:#9ca3af;} .nd-list li.none{display:block;} .nd-hl.fix span:first-child{color:var(--primary-dark);} .nd-after{padding:2px 18px 8px;font-size:12.5px;color:var(--text-dim);}
   .nd-foot{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--border);}
   .nd-foot span{flex:1;color:var(--text-dim);} .nd-foot span.bad{color:var(--red);} .nd-foot .btn{font-size:13.5px;}
   .chart-wrap{overflow-x:auto;}
@@ -1303,19 +1307,22 @@
     <div class="nd-head"><h3 id="ndTitle"></h3><div class="nd-sub" id="ndSub"></div></div>
     <div class="nd-body">
       <div class="nd-bar bad" id="ndVoided" hidden></div>
+      <div class="nd-bar warn" id="ndConflict" role="alert" hidden></div>
       <div class="nd-bar" id="ndOld" hidden></div>
       <div class="nd-bar" id="ndCarry" hidden></div>
       <div class="nd-row">
         <div><label for="ndNote" id="ndNoteLbl"></label><input id="ndNote" maxlength="100" autocomplete="off">
-          <div class="nd-meta" id="ndNoteMeta"></div><div class="nd-msg" id="ndNoteMsg" role="alert" hidden></div></div>
+          <div class="nd-meta"><span id="ndNoteMeta"></span><span class="nd-cnt" id="ndNoteCnt"></span></div><div class="nd-msg" id="ndNoteMsg" role="alert" hidden></div></div>
         <div><label for="ndNoteBy">ชื่อผู้กรอก</label><input id="ndNoteBy" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ"></div>
       </div>
       <div class="nd-row" id="ndFixSec" hidden>
         <div><label for="ndFix" id="ndFixLbl"></label><textarea id="ndFix" maxlength="200" placeholder="พิมพ์วิธีแก้ไข"></textarea>
-          <div class="nd-meta" id="ndFixMeta"></div><div class="nd-msg" id="ndFixMsg" role="alert" hidden></div></div>
+          <div class="nd-meta"><span id="ndFixMeta"></span><span class="nd-cnt" id="ndFixCnt"></span></div><div class="nd-msg" id="ndFixMsg" role="alert" hidden></div></div>
         <div><label for="ndFixBy">ชื่อผู้ลงวิธีแก้</label><input id="ndFixBy" maxlength="40" autocomplete="off" placeholder="พิมพ์ชื่อ"></div>
       </div>
     </div>
+    <div class="nd-hist"><div class="nd-hh"><span>วันก่อนหน้า · ใหม่สุดก่อน</span><span id="ndHistN"></span></div>
+      <ol class="nd-list" id="ndList" tabindex="0" aria-label="ประวัติเหตุผลและวิธีแก้ไข"></ol></div><div class="nd-after" id="ndAfter" hidden></div>
     <div class="nd-foot"><span id="ndFoot"></span>
       <button class="btn" id="ndClose">ปิด</button><button class="btn primary" id="ndSave">บันทึก</button></div>
   </div>
@@ -1325,7 +1332,7 @@
 
 <script src="lib/jszip.min.js?v=2c75f9c4"></script>
 <script src="lib/exceljs.min.js?v=1b114472"></script>
-<script src="core/dates.js?v=2026-12-15.5"></script>
-<script src="app.js?v=2026-12-15.5"></script>
+<script src="core/dates.js?v=2026-12-15.6"></script>
+<script src="app.js?v=2026-12-15.6"></script>
 </body>
 </html>

@@ -108,7 +108,8 @@ test('Tab กับ Shift+Tab วนอยู่ในหน้าต่าง �
   await openDlg(page);
   const seen = [];
   for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); seen.push(await focusedId(page)); }
-  expect(seen).toEqual(['ndNoteBy', 'ndClose', 'ndSave', 'ndNote', 'ndNoteBy', 'ndClose']);
+  // ใบ 3: รายการประวัติอยู่ในลำดับ Tab ด้วย (เลื่อนอ่านด้วยแป้นได้ · Mira §2) ระหว่างช่องกรอกกับปุ่ม
+  expect(seen).toEqual(['ndNoteBy', 'ndList', 'ndClose', 'ndSave', 'ndNote', 'ndNoteBy']);
   await page.focus('#ndNote');
   await page.keyboard.press('Shift+Tab');
   expect(await focusedId(page)).toBe('ndSave');
@@ -374,9 +375,10 @@ test('ใส่ชื่อแต่ข้อความว่าง → บอ
   await page.fill('#ndNoteBy', 'ผู้กรอก ก');
   await page.click('#ndSave');
   await expect(dlg(page)).toBeVisible();
-  await expect(page.locator('#ndNoteMsg')).toHaveText('พิมพ์เหตุผลก่อนบันทึก');
+  // ใบ 3 (Tess ก): บอกตรงเหตุ = มีชื่อแต่ไม่มีข้อความ · ชี้ที่ช่องชื่อ (ดูเทสใน entry-note-dialog-history.spec.js)
+  await expect(page.locator('#ndNoteMsg')).toHaveText('ใส่ชื่อผู้กรอกไว้ แต่ไม่ได้พิมพ์เหตุผล — ถ้าไม่ได้จะเปลี่ยนเหตุผล ให้ลบชื่อออก');
   await expect(page.locator('#ndFoot')).toHaveText('ยังไม่ได้บันทึก');
-  expect(await focusedId(page)).toBe('ndNote');
+  expect(await focusedId(page)).toBe('ndNoteBy');
   expect(await recsOf(page)).toEqual([]);
   await page.click('#ndClose');
 
@@ -384,8 +386,8 @@ test('ใส่ชื่อแต่ข้อความว่าง → บอ
   await page.fill('#ndFixBy', 'หัวหน้า ข');
   await page.click('#ndSave');
   await expect(dlg(page)).toBeVisible();
-  await expect(page.locator('#ndFixMsg')).toHaveText('พิมพ์วิธีแก้ก่อนบันทึก');
-  expect(await focusedId(page)).toBe('ndFix');
+  await expect(page.locator('#ndFixMsg')).toHaveText('ใส่ชื่อผู้ลงวิธีแก้ไว้ แต่ไม่ได้พิมพ์วิธีแก้ — ถ้าไม่ได้จะลงวิธีแก้ ให้ลบชื่อออก');
+  expect(await focusedId(page)).toBe('ndFixBy');
 });
 
 test('ไม่ขวางการล้างค่าเดิม และกดบันทึกโดยไม่แตะอะไรยังปิดเฉย ๆ', async ({ page }) => {
