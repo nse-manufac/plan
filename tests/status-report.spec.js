@@ -1766,6 +1766,9 @@ test('5ง ข้อ 1 — วันเดียวหลายรายกา�
   expect([await box(page, 0).getAttribute('aria-expanded'), await box(page, 1).getAttribute('aria-expanded')]).toEqual(['false', 'true']);
   const [b, p] = [await box(page, 1).boundingBox(), await page.locator('#srPop').boundingBox()];
   expect(Math.abs(p.x - b.x), 'ช่องอยู่ใต้กล่องใหม่').toBeLessThanOrEqual(1);
+  await expect.poll(() => feet(page).then(f => f[1])).toBe('ok:✓ ผู้ตรวจ ก');
+  const [b2, p2] = [await box(page, 1).boundingBox(), await page.locator('#srPop').boundingBox()];
+  expect(p2.y, 'กล่องสูงขึ้นหลังเติม ✓ — ช่องต้องเลื่อนตาม ไม่ทับกล่อง (Tess #166)').toBeGreaterThanOrEqual(b2.y + b2.height);
   const rows = await page.evaluate(() => state.dayChecks.map(r => [r.id, r.checker, r.qtyAt]));
   expect(rows).toEqual([[`a|winding|${d[0]}`, 'ผู้ตรวจ ก', '50 + 30']]);
   expect((await feet(page)).slice(0, 2), 'ชื่ออยู่กล่องสุดท้ายของวัน').toEqual([null, 'ok:✓ ผู้ตรวจ ก']);
@@ -1813,6 +1816,7 @@ test('5ง ข้อ 5 — ชื่อยาวเกิน NAME_MAX: ไม่
   await openStatus(page);
   await countWrites(page);
   const max = await page.evaluate(() => NAME_MAX);
+  expect(await page.$eval('#srPopName', e => e.maxLength), 'maxlength ของช่อง = NAME_MAX').toBe(max);
   await box(page, 0).click();
   // ช่องมี maxlength พิมพ์เกินไม่ได้ — ใส่ค่าตรง (วางข้อความ/สคริปต์อื่น) เพื่อทดสอบด่าน
   const long = 'ก'.repeat(max + 1);
@@ -1825,8 +1829,13 @@ test('5ง ข้อ 5 — ชื่อยาวเกิน NAME_MAX: ไม่
   await box(page, 2).click();
   expect((await popState(page)).open, 'กดกล่องอื่น ช่องเดิมค้างไว้ให้แก้').toBe(true);
   expect([await box(page, 0).getAttribute('aria-expanded'), await box(page, 2).getAttribute('aria-expanded')]).toEqual(['true', 'false']);
+  expect(await focusIs(page), 'โฟกัสกลับช่องชื่อ แก้ต่อได้ทันที (Tess #166)').toBe('srPopName');
   expect(await page.evaluate(() => state.dayChecks.length), 'ไม่มีแถวถูกเขียน').toBe(0);
   expect((await writes(page)).save).toBe(0);
+  await page.keyboard.press('Escape');
+  expect((await popState(page)).open, 'Esc ปิดได้').toBe(false);
+  expect(await focusIs(page)).toBe('box:0');
+  await box(page, 0).click();
   // ย่อเหลือ NAME_MAX หลังยุบเว้นวรรค → บันทึกเต็มความยาว ไม่ถูกตัด
   const ok = 'ข'.repeat(20) + '   ' + 'ค'.repeat(max - 21);
   await page.locator('#srPopName').focus();
@@ -1834,6 +1843,31 @@ test('5ง ข้อ 5 — ชื่อยาวเกิน NAME_MAX: ไม่
   await page.keyboard.press('Enter');
   expect((await popState(page)).open).toBe(false);
   expect(await page.evaluate(() => state.dayChecks.map(r => r.checker))).toEqual(['ข'.repeat(20) + ' ' + 'ค'.repeat(max - 21)]);
+});
+
+test('Tess #166 — ช่องค้างเพราะชื่อยาวเกิน แล้วสลับแท็บและย่อขยายจอ: ไม่มี error · กลับเข้าแท็บช่องเกาะกล่องเดิม aria-expanded ตรง', async ({ page }) => {
+  const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await scene3(page);
+  await openStatus(page);
+  const long = 'ก'.repeat(await page.evaluate(() => NAME_MAX) + 1);
+  await box(page, 0).click();
+  await page.evaluate(v => { document.getElementById('srPopName').value = v; }, long);
+  await page.keyboard.press('Enter');
+  expect((await popState(page)).open).toBe(true);
+  await page.click('.tab-btn[data-tab="entry"]');
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.waitForTimeout(100);
+  expect(errs, 'ย่อขยายจอตอนแท็บซ่อน').toEqual([]);
+  await openStatus(page);
+  expect(await popState(page)).toMatchObject({ open: true, name: long });
+  const exp = await page.$$eval('#srList .sr-d', ds => ds.map(d => d.getAttribute('aria-expanded')));
+  expect([exp[0], exp.filter(x => x === 'true').length], 'aria-expanded=true เฉพาะกล่องที่มีช่อง').toEqual(['true', 1]);
+  const [b, q] = [await box(page, 0).boundingBox(), await page.locator('#srPop').boundingBox()];
+  expect(q.y).toBeGreaterThanOrEqual(b.y + b.height);
+  expect(Math.abs(q.x - b.x)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => state.dayChecks.length)).toBe(0);
+  expect(errs).toEqual([]);
 });
 
 test('5ง ข้อ 7 — ลงชื่อระหว่างทยอยวาด: การ์ดที่ยังไม่ถึงคิวไม่ถูกทับด้วยดัชนีเก่า ชื่อไม่หาย', async ({ page }) => {

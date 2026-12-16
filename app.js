@@ -3947,6 +3947,7 @@ function srBoxHtml(it, row, run, today, chk){
 /** ลงชื่อผู้ตรวจหนึ่งกล่อง (ข้อตกลง 13–15 · 20) — ผู้เรียกบนจอคือ srSave() (ใบ 5ค)
  *  คิด id = `orderId|process|date` เอง (date = วันที่ดิบของกล่อง รวมกล่องวันที่ผิด) — 🚨 หาแถวด้วย id เท่านั้น ห้ามประกอบจากช่อง date
  *  ด่านอยู่ที่นี่แบบ saveEntryNote (Tess #163 · #164): ชื่อยุบเว้นวรรค ตัดหัวท้าย · ว่าง → {ok:false, why:'noName'} · ยาวเกิน NAME_MAX → {ok:false, why:'nameLong'} (ไม่ตัดเงียบ)
+ *  nameLong จากจอพิมพ์ให้ถึงไม่ได้ (ช่องมี maxlength = NAME_MAX) — ทางเดียวคือชื่อยาวที่มาจากชีตแล้วถูกแก้ในช่อง · 🚫 ห้ามถอดด่านเพราะ "ไม่มีเคส"
  *  qtyAt = ยอดตอนตรวจ (ผู้เรียกส่ง srCur() ของวันนั้น) เก็บเป็นข้อความเสมอ
  *  พิมพ์ทับไม่เก็บชื่อเดิม — เจ้าของเลือก 13 ธ.ค. 2569 (3ก) · สองเครื่องลงกล่องเดียวกัน ที่ส่งถึงชีตทีหลังชนะ (2ก)
  *  🚫 ห้าม splice แถว (B1) · id/createdAt คงเดิม (B4) · deviceName ทับทุกครั้ง (ต่างจาก Records)
@@ -3980,10 +3981,12 @@ function srFindBox(p){ const c = srCardOf(p), bs = c ? srBoxesIn(c, p.date) : []
 function srBoxOf(b){ const card = b.closest('[data-sr-key]'), oid = card.dataset.srKey.slice(srProc.length + 1), date = b.dataset.d;
   return {key: `${oid}|${srProc}|${date}`, oid, proc: srProc, date, n: srBoxesIn(card, date).indexOf(b)}; }
 /** วางใต้กล่อง ชิดซ้าย ไม่ล้นขอบแท็บ (Mira 12.6.9) · ตัวเลขล้วน (G3) */
-function srPlace(b){ const el = srEl('srPop'), s = el.offsetParent.getBoundingClientRect(), r = b.getBoundingClientRect();
+function srPlace(b){ const el = srEl('srPop'), o = el.offsetParent; if(!o) return;   // แท็บถูกซ่อน (ช่องค้างเพราะชื่อยาวเกิน) — กลับเข้าแท็บแล้ว srPopSync วางให้ (Tess #166)
+  const s = o.getBoundingClientRect(), r = b.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left - s.left, s.width - el.offsetWidth - 8)) + 'px'; el.style.top = Math.round(r.bottom - s.top + 8) + 'px'; }
 function srOpen(b){
-  if(!srSave('blur')) return;   // ชื่อยาวเกิน = ช่องเดิมค้างไว้ให้แก้ ไม่เปิดกล่องใหม่
+  // ชื่อยาวเกิน = ช่องเดิมค้างไว้ให้แก้ ไม่เปิดกล่องใหม่ · โฟกัสกลับช่องชื่อ ให้แก้ต่อหรือ Esc ได้ทันที (Tess #166)
+  if(!srSave('blur')) return srEl('srPopName').focus({preventScroll: true});
   const p = srBoxOf(b), row = srLast.byId.get(p.oid); if(!row) return;
   const list = row.recs.concat(row.badDates).filter(r=> String(r.date == null ? '' : r.date) === p.date);
   // 🚨 ยอดตอนตรวจ = ค่าที่เห็นตอนกด — รอบซิงค์เปลี่ยนยอดระหว่างพิมพ์ บันทึกแล้วกล่องขึ้นต้องตรวจใหม่ทันที (ล.8)
@@ -4006,7 +4009,8 @@ function srOpen(b){
 function srClose(restore){ if(!srPop) return; const b = srFindBox(srPop); srPop = null; srEl('srPop').hidden = true;
   if(b){ b.setAttribute('aria-expanded', 'false'); if(restore) b.focus({preventScroll: true}); } }
 /** how = 'enter' | 'button' | 'blur' · ไม่เขียน: ช่องว่าง · ชื่อเดิมกับยอดเดิม · บันทึกสำเร็จไม่ขึ้นข้อความ (Mira 12.5)
- *  ไม่ตัดชื่อเอง — saveDayCheck ตัดสิน · ยาวเกิน (nameLong) = บอกแล้วช่องไม่ปิด คืน false (Tess #165) */
+ *  ไม่ตัดชื่อเอง — saveDayCheck ตัดสิน · ยาวเกิน (nameLong) = บอกแล้วช่องไม่ปิด คืน false (Tess #165)
+ *  พิมพ์ให้ถึงไม่ได้ (maxlength) แต่ชื่อยาวจากชีตที่ถูกแก้ในช่องถึงได้ — 🚫 ห้ามถอดเพราะ "ไม่มีเคส" */
 function srSave(how){
   if(!srPop) return true;
   const p = srPop, name = srEl('srPopName').value.replace(/\s+/g, ' ').trim(), g = srCheckOf(p.key, p.qtyAt, srCheckIndex()); let msg = '', res;
@@ -4024,6 +4028,7 @@ function srPatch(p){
   if(b && nb){ b.className = nb.className; b.title = nb.title; const f = b.querySelector('.sr-ft'), nf = nb.querySelector('.sr-ft'); if(f) f.remove(); if(nf) b.append(nf); }
   if(rc && nr){ rc.hidden = nr.hidden; rc.textContent = nr.textContent; }
   srMemo.set(card, html);
+  const ob = srPop && srFindBox(srPop); if(ob) srPlace(ob);   // กล่องในแถวเดียวกันสูงขึ้น (✓) ช่องที่เปิดอยู่ต้องเลื่อนตาม (Tess #166)
 }
 /** หลังวาดครบ: ช่องที่เปิดอยู่เกาะกล่องเดิม · กล่องหายจากรายการ → ทิ้งข้อความที่พิมพ์ไม่จบ ไม่บันทึก (12.9 ข้อ 7) */
 function srPopSync(){ const b = srPop && srFindBox(srPop); if(!srPop) return;
