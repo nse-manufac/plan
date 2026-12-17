@@ -1,6 +1,6 @@
 // หน้าต่างเหตุผล + ลงชื่อ + วิธีแก้รายวัน — ใบ 1: ข้อมูล + ตัวบันทึก (เจ้าของสั่ง 12–13 ธ.ค. 2569)
 //
-// ใบนี้ยังไม่มีหน้าต่างบนจอ (ใบ 2–3 วาง · ใบ 5 เปิดใช้) · ทุกข้อเรียก `saveEntryNote()` กับ `buildFixIndex()` ตรง
+// หน้าต่างเปิดจากปุ่มในเซลล์ตั้งแต่ใบ 5 (เทสของปุ่มอยู่ entry-note.spec.js · entry-note-button.spec.js) · ทุกข้อในไฟล์นี้เรียก `saveEntryNote()` กับ `buildFixIndex()` ตรง
 // สัญญาของตัวบันทึก: `saveEntryNote(orderId, process, date, patch)` · patch มีได้สองส่วน
 //   `{note, noteBy}` · `{fixNote, fixBy}` — ส่วนไหนไม่มีคีย์ = ไม่แตะ · ตรวจครบก่อนแล้วเขียนครั้งเดียว
 // ชื่อคน เลข PO และข้อความทั้งหมดในไฟล์นี้เป็นของสมมติ
@@ -248,16 +248,19 @@ test('ล้างค่าแล้วฟิลด์เป็น \'\' ไม�
   expect([pushed.noteBy, pushed.fixNote, pushed.fixBy], 'ต้องถูกส่งขึ้นไปเป็นค่าว่าง ไม่ใช่ถูกตัดทิ้ง').toEqual(['', '', '']);
 });
 
-test('ช่องเลือกเดิม (ของชั่วคราวใบ 1–4) — เปลี่ยนเหตุผลแล้วชื่อเดิมถูกล้าง วิธีแก้ไม่ถูกแตะ', async ({ page }) => {
-  /* ช่องเลือกไม่รู้ว่าใครเลือก ชื่อเดิมจึงต้องไม่ติดไปกับเหตุผลใหม่ · ใบ 5 ถอดช่องเลือก */
-  await open(page, [rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ก', fixNote: 'วิธี', fixBy: 'หัวหน้า' })]);
-  await page.click('.tab-btn[data-tab="entry"]');
-  await page.fill('#entryDate', DATE);
-  await page.waitForTimeout(200);
-  await page.locator(`#entryTable select.row-note[data-order="${OID}"]`).selectOption('คนไม่พอ');
-  await page.waitForTimeout(250);
-  const r = await one(page);
-  expect([r.note, r.noteBy, r.fixNote, r.fixBy]).toEqual(['คนไม่พอ', '', 'วิธี', 'หัวหน้า']);
+test('ใบ 5 ถอดของชั่วคราวของช่องเลือก — ส่ง {note} ไม่มี noteBy ต้องถูกปฏิเสธทุกทาง ไม่มีข้อยกเว้น', async ({ page }) => {
+  /* 📜 ใบ 1–4: ช่องเลือกส่ง `{note}` อย่างเดียว ตัวบันทึกจึงยกเว้นชื่อ · ยกเว้นคำปิด · ยกเว้นวันคำปิดเก่า
+   *    ใบ 5 ถอดทั้งสามข้อ (Tess #167 ข้อ 1) — ไม่ส่ง `noteBy` มา = ไม่มีชื่อ */
+  const start = rec({ note: 'เครื่องเสีย', noteBy: 'ผู้กรอก ก', fixNote: 'วิธี', fixBy: 'หัวหน้า' });
+  await open(page, [start, rec({ id: 'R0', date: D2, note: ' เคลียร์แล้ว ' })]);
+  const before = await one(page);
+  const closed = await page.evaluate(() => NOTE_CLEARED);
+  expect(await save(page, { note: 'คนไม่พอ' }), 'ไม่มีชื่อ').toEqual({ ok: false, why: 'noName' });
+  expect(await save(page, { note: closed }), 'คำปิด').toEqual({ ok: false, why: 'reserved' });
+  expect(await save(page, { note: 'คนไม่พอ' }, D2), 'วันคำปิดเก่า').toEqual({ ok: false, why: 'legacyClosed' });
+  expect(await one(page), 'record ต้องเหมือนเดิมทุกตัวอักษร').toEqual(before);
+  expect((await one(page, D2)).note.trim(), 'คำปิดเก่ายังอยู่').toBe(closed);
+  expect((await save(page, { note: '' })).ok, 'ล้างเหตุผลไม่ต้องใช้ชื่อ (ไม่มีอะไรให้ลงชื่อ)').toBe(true);
 });
 
 // ── buildFixIndex — ฟังก์ชันล้วน (ข้อ 24 25 34 39 60) ─────────────────────────────────
