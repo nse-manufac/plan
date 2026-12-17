@@ -812,7 +812,7 @@ test('ข้อความ "ถูกยกเลิกไว้" ต้อง�
   await pick(page, 'เครื่องเสีย');
   await expect(noteMsgOf(page)).toHaveText(VOIDED_MSG);
 
-  await page.check('#entryHideDone');
+  await expect(page.locator('#entryHideDone'), 'ฉาก: ติ๊กไว้ตั้งต้นแล้ว (16 ธ.ค. 2569)').toBeChecked();
   await page.waitForTimeout(250);
   const qty = page.locator('#entryTable input.row-input').first();
   await qty.fill('12000');                       // เท่ายอดสั่ง = ทำครบ → แถวถูกซ่อน
@@ -852,7 +852,7 @@ test('ใบข้างบนถูกซ่อนระหว่างโฟ�
   await page.setViewportSize({ width: 1024, height: 700 });
   const orders = manyOrders(60);
   await open(page, [], orders);
-  await page.check('#entryHideDone');
+  await expect(page.locator('#entryHideDone'), 'ฉาก: ติ๊กไว้ตั้งต้นแล้ว (16 ธ.ค. 2569)').toBeChecked();
   await page.waitForTimeout(250);
   const target = orders[39].id;
   await boxOf(page, target).focus();

@@ -2592,11 +2592,11 @@ function renderEntryTable(byRow){
 
   lastRenderedOrderIds = [];
   let rowsHtml = '';
-  let n=0;
+  let n=0, hiddenDone=0;   // นับใบที่ช่อง "ซ่อนที่เสร็จ" ซ่อนไป — บอกข้างช่องติ๊ก และใช้แยกข้อความตอนตารางว่าง (Tess #167)
   const ref = todayISO();
   orders.forEach(o=>{
     const cum = (allCum[o.id] && allCum[o.id][currentProcess]) || 0;
-    if(hideDone && cum>=o.orderQty) return;
+    if(hideDone && cum>=o.orderQty){ hiddenDone++; return; }
     const todayKey = o.id+'|'+currentProcess+'|'+date;
     const todayVal = recIndex[todayKey];
     const todayNote = noteIndex[todayKey] || '';
@@ -2680,7 +2680,10 @@ function renderEntryTable(byRow){
     `<thead><tr><th>#</th><th>สัปดาห์</th><th>PO No.</th><th>P/N</th><th>Order Qty</th><th title="อายุงาน — จำนวนวันนับจากวันที่สั่งถึง &quot;วันนี้&quot; · สีเทียบกับกำหนดของขั้นที่เลือกอยู่ ขั้นที่ยังไม่ตั้งจำนวนวันจะเป็นเลขเปล่าไม่มีสี · เขียว = ยังไม่เลยกำหนดเท่านั้น ใบที่ทำครบแล้วแต่เลยกำหนดก็ยังแดง">Aging<br>(วัน)</th>
      <th>สะสม ${escapeHtml(procLabel)}</th><th>คงเหลือ</th><th>${isShip ? 'ยอดวันนี้<br><span class="small">(แก้ที่ใบส่งสินค้า)</span>' : 'ยอดวันนี้'}</th>
      <th>หมายเหตุ</th></tr></thead>
-     <tbody>${rowsHtml || emptyRow(10,'ไม่พบบรรทัดแผนงาน — นำเข้าแผนงานก่อน หรือปรับตัวกรอง')}</tbody>`;
+     <tbody>${rowsHtml || emptyRow(10, hiddenDone
+       ? `ทำครบขั้นนี้แล้วทั้ง ${hiddenDone} ใบ · เอาติ๊ก "ซ่อนที่เสร็จ Process นี้แล้ว" ออกเพื่อดูย้อนหลัง`
+       : 'ไม่พบบรรทัดแผนงาน — นำเข้าแผนงานก่อน หรือปรับตัวกรอง')}</tbody>`;
+  document.getElementById('entryHideDoneN').textContent = hiddenDone ? `(ซ่อน ${hiddenDone} ใบ)` : '';
   if(keepNote != null){
     const el = noteInputOf(keepNote);
     if(el){

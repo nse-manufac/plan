@@ -27,7 +27,7 @@ const recs = STEPS.map((p, i) => ({
   createdAt: '2026-08-05T00:00:00.000Z', updatedAt: '2026-08-05T00:00:00.000Z', voided: false, _dirty: false
 }));
 
-async function open(page) {
+async function open(page, orders = [DONE, OPEN], records = recs) {
   await page.setViewportSize({ width: 1400, height: 900 });
   await forgetSavedOnEveryLoad(page);
   await page.addInitScript(([k, o, r]) => localStorage.setItem(k, JSON.stringify({
@@ -35,7 +35,7 @@ async function open(page) {
     deadlineOffsets: { winding: 10, assembly: 17, support: null, inspection: 24, shipping: 28 },
     chartPref: { mode: '14', from: '', to: '', hidden: [] },
     orders: o, records: r, deliveryNotes: [], deltaWip: [], importHistory: []
-  })), [K_STATE, [DONE, OPEN], recs]);
+  })), [K_STATE, orders, records]);
   await page.goto(APP);
   await waitReady(page);
   await page.click('.tab-btn[data-tab="entry"]');
@@ -87,4 +87,29 @@ test('63 — ค่าติ๊กไม่ถูกเก็บที่ไห�
   const ls = await page.evaluate(() => JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)));
   expect(ls).not.toMatch(/hideDone|HideDone/);
   expect(before).not.toMatch(/hideDone|HideDone/);
+});
+
+// Tess #167: ตารางว่างเพราะทุกใบทำครบ ต้องไม่บอกให้ไป "นำเข้าแผนงานก่อน" — แผนนำเข้าแล้ว งานแค่ครบ
+// (คู่ของ `#fgShowDone` ที่หน้า FG และข้อความแยกกรณีของหน้ายอดรายวันทุกขั้น)
+test('ตารางว่างเพราะซ่อนที่เสร็จ — บอกว่าทำครบกี่ใบและให้เอาติ๊กออก ไม่ใช่ให้นำเข้าแผน', async ({ page }) => {
+  await open(page, [DONE]);
+  const t = await rowsText(page);
+  expect(t).toContain('ทำครบขั้นนี้แล้วทั้ง 1 ใบ');
+  expect(t).toContain('ซ่อนที่เสร็จ Process นี้แล้ว');
+  expect(t, 'แผนนำเข้าแล้ว ห้ามชวนไปนำเข้าใหม่').not.toContain('นำเข้าแผนงานก่อน');
+  await showDoneEntryRows(page);
+  expect(await rowsText(page)).toContain('PO-DONE1');
+});
+
+test('ไม่มีบรรทัดแผนงานจริง ๆ — ยังขึ้นข้อความเดิม', async ({ page }) => {
+  await open(page, [], []);
+  expect(await rowsText(page)).toContain('ไม่พบบรรทัดแผนงาน — นำเข้าแผนงานก่อน');
+  await expect(page.locator('#entryHideDoneN')).toHaveText('');
+});
+
+test('ข้างช่องติ๊กบอกว่าซ่อนไปกี่ใบ เฉพาะตอนที่ซ่อนอยู่จริง', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#entryHideDoneN')).toHaveText('(ซ่อน 1 ใบ)');
+  await showDoneEntryRows(page);
+  await expect(page.locator('#entryHideDoneN'), 'เอาติ๊กออกแล้วต้องไม่ค้างเลขเก่า').toHaveText('');
 });
