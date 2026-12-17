@@ -482,7 +482,7 @@ test('ปิดหน้าต่างหลังแถวถูกดัน�
   await page.setViewportSize({ width: 1024, height: 700 });
   const orders = manyOrders(60), target = orders[39].id;
   await open(page, [], orders);
-  await page.check('#entryHideDone');
+  await expect(page.locator('#entryHideDone'), 'ฉาก: ติ๊กไว้ตั้งต้นแล้ว (16 ธ.ค. 2569)').toBeChecked();
   await page.locator(`#entryTable .row-note[data-order="${target}"]`).scrollIntoViewIfNeeded();
   expect(await inView(page, target), 'ฉาก: เห็นแถวตอนเปิด').toBe(true);
   await openDlg(page, target);

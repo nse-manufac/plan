@@ -56,4 +56,10 @@ function forgetSavedOnEveryLoad(page) {
   return page.addInitScript(db => { indexedDB.deleteDatabase(db); }, IDB_NAME);
 }
 
-module.exports = { IDB_NAME, IDB_STORE, waitReady, readSaved, forgetSavedOnEveryLoad };
+/** เอาติ๊ก "ซ่อนที่เสร็จ Process นี้แล้ว" ของหน้าคีย์ยอดออก — ช่องนั้นติ๊กไว้ตั้งต้นตั้งแต่ 16 ธ.ค. 2569
+ *  เทสที่ต้องเห็นแถวที่ขั้นนั้นทำครบแล้วต้องเรียกตัวนี้ก่อนอ่านตาราง (ตัวเดียวกันทุกไฟล์ · เกณฑ์ Dean ข้อ 64) */
+async function showDoneEntryRows(page) {
+  await page.uncheck('#entryHideDone');
+}
+
+module.exports = { IDB_NAME, IDB_STORE, waitReady, readSaved, forgetSavedOnEveryLoad, showDoneEntryRows };

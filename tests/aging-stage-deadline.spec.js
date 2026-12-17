@@ -11,7 +11,7 @@
 //    โดยไม่รันทั้งสองทิศซ้ำ
 
 const { test, expect } = require('@playwright/test');
-const { waitReady } = require('./app-state');
+const { waitReady, showDoneEntryRows } = require('./app-state');
 
 const APP = '/production_plan_tracker.html';
 const K_STATE = 'tue_order_tracker_v1';
@@ -101,6 +101,7 @@ test('ขั้นที่ทำครบแล้วแต่เลยกำ�
   await openEntry(page,
     [order('PO-LATE', 1000, daysAgo(40)), order('PO-NEW', 1000, daysAgo(2))],
     [rec('r1', 'PO-LATE', 'winding', 1000), rec('r2', 'PO-NEW', 'winding', 1000)]);
+  await showDoneEntryRows(page);   // สองใบพันครบแล้ว — ช่องซ่อนที่เสร็จติ๊กไว้ตั้งต้น
   expect(await cls(entryAging(page, 'PO-LATE')), 'พันครบแล้วก็จริง แต่เลยกำหนด winding 10 วันมานาน')
     .toContain('red');
   expect(await cls(entryAging(page, 'PO-NEW')), 'พันครบเหมือนกัน และยังไม่เลยกำหนด')
