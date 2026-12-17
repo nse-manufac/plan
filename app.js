@@ -125,10 +125,11 @@ const SOURCE_DELIVERY = 'จากใบส่งสินค้า';
  *
  *  เพิ่ม/แก้คำได้ตามปกติ แต่ **คำที่เคยถูกเลือกไว้แล้วจะยังอยู่ในข้อมูล** — หน้าจอจึงต้อง
  *  แสดงค่าเดิมที่ไม่อยู่ในรายการได้ด้วย ไม่ใช่ทำให้มันหายไปเงียบ ๆ (ดู renderEntryTable) */
-const ENTRY_NOTES = ['เครื่องเสีย', 'ขาดวัตถุดิบ', 'รองาน/รอชิ้นส่วนจากขั้นก่อน', 'คนไม่พอ',
-                     'หยุดงาน/วันหยุด', 'งานแก้ไข/ซ่อม', 'ผลิตเกินแผน', 'อื่น ๆ', 'เคลียร์แล้ว'];
+/* 🚫 ไม่มีช่องเลือกแล้วตั้งแต่ใบ 5 (17 ธ.ค. 2569) — `ENTRY_NOTES` ถูกถอด · บล็อกคอมเมนต์ข้างบนรอลบ (ใบ 6) */
 
 /** คำปิดเรื่องของช่องหมายเหตุ (เจ้าของเลือก 29 ต.ค. 2026)
+ *  🚨 **ไม่มีการปิดเรื่องแล้วตั้งแต่ใบ 5 (17 ธ.ค. 2569)** — ไม่มีทางไหนเขียนคำนี้ลง record อีก (ตัวบันทึกปฏิเสธเป็นคำสงวน)
+ *     เหลือไว้อ่านข้อมูลเก่า (`buildCarryIndex` `buildFixIndex` วันคำปิดอ่านอย่างเดียว) · ห้ามเปลี่ยนค่า · 📜 ข้างล่างเป็นประวัติ
  *
  *  เหตุผลที่ใส่ไว้วันหนึ่ง **สืบทอดไปแสดงในวันถัด ๆ ไป** จนกว่าจะมีคนเปลี่ยนหรือกดปิด
  *  (เจ้าของสั่ง — ของเดิมหายทุกครั้งที่เปลี่ยนวัน เพราะหมายเหตุผูกกับ `orderId|process|date`)
@@ -147,7 +148,7 @@ const ENTRY_NOTES = ['เครื่องเสีย', 'ขาดวัตถ
  *     และเป็นการตัดสินใจเรื่องถ้อยคำของเจ้าของ · แก้ได้ที่บรรทัดนี้จุดเดียว */
 const NOTE_CLEARED = 'เคลียร์แล้ว';
 /** ความยาวสูงสุดของเหตุผล — 11 ธ.ค. 2569 เจ้าของให้พิมพ์เหตุผลเองได้ (กลับคำ 30 ต.ค. ข้างบน)
- *  ชุดนี้ทยอยเข้าเป็นใบ · ใบนี้ทำแค่ตัวบันทึก หน้าจอยังเป็นช่องเลือกจนกว่าใบถัดไปจะเข้า */
+ *  พิมพ์ในหน้าต่างเหตุผล (`openNoteDlg`) ซึ่งเปิดจากปุ่มในเซลล์หมายเหตุ (ใบ 5 · 17 ธ.ค. 2569) */
 const NOTE_MAX = 100;
 /** วิธีแก้ของหัวหน้า (`fixNote`) · ชื่อผู้กรอก (`noteBy` `fixBy`) — หน้าต่างเหตุผล 13 ธ.ค. 2569
  *  ชื่อเป็นข้อความที่พิมพ์เอง ไม่ใช่การพิสูจน์ตัวตน (plan ไม่มีล็อกอินรายคน) */
@@ -699,8 +700,6 @@ let pendingMerge = null;
 let currentProcess = MAIN_PROCESSES[0];   // ขั้นแรกของสายการผลิต ไม่ใช่ขั้นนับแยกที่อาจถูกแทรกไว้หน้าสุด
 let lastRenderedOrderIds = [];
 let pendingFocusOrderId = null;
-/** ข้อความเตือนใต้ช่องเหตุผล `{key, why}` — มีได้ทีละแถว · อยู่ในหน่วยความจำ ไม่ลง `state` (E1–E4) */
-let noteMsg = null;
 
 /* ---------- Google Sheets sync (multi-device, offline-first) ---------- */
 // Same architecture as the Bin Card system's Google Sheets sync: local writes always land in
@@ -2237,7 +2236,7 @@ function buildCarryIndex(records, onDate){
  *  คืน `{fixDate, clearedDate}` · fixDate = วันล่าสุด ≤ onDate ที่มีวิธีแก้ **หลังคำปิดเก่าล่าสุด** ('' = ไม่มี)
  *  ⚠️ แยกจาก `buildCarryIndex()` โดยตั้งใจ — ตัวนั้นข้าม record ที่ `note` ว่าง แต่วิธีแก้อยู่ใน record
  *     แบบนั้นได้ (วันที่เหตุผลยกมา) · ห้ามแตะตัวนั้นเพื่อให้เห็นวิธีแก้ ผลของการยกต้องเท่าเดิมทุกกรณี
- *  ⚠️ `NOTE_CLEARED` ทางหน้าต่างเขียนไม่ได้ (คำสงวนใน `saveEntryNote`) · ช่องเลือกยังเขียนได้จนใบ 5 ถอดมัน
+ *  ⚠️ `NOTE_CLEARED` ไม่มีทางไหนเขียนได้แล้ว (คำสงวนใน `saveEntryNote` · ช่องเลือกถูกถอดในใบ 5)
  *     ข้อมูลเก่ายังตัดเรื่องอยู่ (ติดช่องว่างได้) */
 function buildFixIndex(records, onDate){
   const idx = {};
@@ -2514,18 +2513,13 @@ function renderEntryTable(byRow){
   const weekFilter = document.getElementById('entryWeekFilter').value;
   const subFilter = document.getElementById('entrySubFilter').value;
   const hideDone = document.getElementById('entryHideDone').checked;
-  // ข้อความเตือนใต้ช่องเหตุผลหายเมื่อเปลี่ยนวันหรือขั้น — ตัดสินที่นี่ที่เดียว ไม่ต้องไปแตะตัวจับของปุ่มขั้นกับช่องวันที่
-  if(noteMsg && !noteMsg.key.endsWith('|'+currentProcess+'|'+date)) noteMsg = null;
 
   const allCum = buildCumMap(state.records);
   const recIndex = buildRecordIndex(state.records);
-  // "ถูกยกเลิกไว้" หมดความจริงเมื่อ record กลับมาใช้ได้ (คีย์ยอดทับ · กู้คืนที่หน้าแก้ไขรายการ · ซิงค์มา)
-  // ⚠️ ตัดสินก่อนกรองแถว — ทำในลูปแล้วแถวที่ถูกซ่อน (เช่น "ซ่อนที่เสร็จ") หลุด ข้อความเก่าเด้งกลับเมื่อถูกยกเลิกซ้ำ (ผลตรวจ codex)
-  // เก็บไว้เฉพาะเมื่อยังมี record ที่ยกเลิกของกุญแจนั้นอยู่จริง — ไม่มี record เลย (ลบข้อมูลแล้วนำเข้าใหม่) ก็ต้องล้าง
-  if(noteMsg && noteMsg.why === 'voided' && !state.records.some(r=> r.voided
-    && r.orderId+'|'+r.process+'|'+r.date === noteMsg.key)) noteMsg = null;
   const noteIndex = buildNoteIndex(state.records);
-  const carryIndex = buildCarryIndex(state.records, date);
+  const carryIndex = buildCarryIndex(state.records, date), fixIndex = buildFixIndex(state.records, date);   // ครั้งเดียวต่อการวาด (ข้อ 51)
+  const live = {}, voidK = new Set();   // ปุ่มหมายเหตุ: record ตามกุญแจ (ชื่อผู้กรอก · วิธีแก้) · กุญแจที่ถูกยกเลิก
+  state.records.forEach(r=>{ const k = r.orderId+'|'+r.process+'|'+r.date; if(r.voided) voidK.add(k); else live[k] = r; });
   const prevProc = PREV_PROCESS[currentProcess];
   const procLabel = PROCESS_LABELS[currentProcess];
   /* ยอดส่งของมีทางเขียนทางเดียวคือหน้าใบส่งสินค้า (A2) — หน้านี้โชว์อย่างเดียว
@@ -2600,7 +2594,6 @@ function renderEntryTable(byRow){
     const todayKey = o.id+'|'+currentProcess+'|'+date;
     const todayVal = recIndex[todayKey];
     const todayNote = noteIndex[todayKey] || '';
-    const msg = noteMsg && noteMsg.key === todayKey ? noteMsg : null;
     /* ⚠️ "หมายเหตุที่วันนี้ใส่เอง" — **ช่องว่างล้วนนับเป็นไม่ได้ใส่** ทุกที่ในเซลล์นี้
      *    ต้องเป็นกติกาเดียวกับ `buildCarryIndex()` ไม่งั้นสองฝั่งเล่าคนละเรื่อง
      *    (ผู้ตรวจ #117 เจอว่าแก้ฝั่งดัชนีอย่างเดียวไม่พอ — ตัวเลือก "(ค่าเดิม)" ยังชิงถูกเลือก
@@ -2616,7 +2609,7 @@ function renderEntryTable(byRow){
      *    และคำปิดที่ติดช่องว่างมาจากการซิงค์/รวมไฟล์ต้องปิดได้เหมือนกัน
      *    ค่าพวกนี้ช่องบนจอสร้างไม่ได้ มาจากข้อมูลภายนอกเท่านั้น (ผู้ตรวจ #117) */
     const carry = ownNote ? null : carryIndex[o.id+'|'+currentProcess];
-    const carried = carry && carry.note.trim() !== NOTE_CLEARED ? carry : null;
+    const carried = carry && carry.note.trim() !== NOTE_CLEARED ? carry : null, old = ownNote.trim() === NOTE_CLEARED;
     const prevCum = prevProc!=null ? ((allCum[o.id] && allCum[o.id][prevProc]) || 0) : null;
     const warn = prevProc!=null && cum > prevCum;
     const remaining = Math.max(0, o.orderQty - cum);
@@ -2639,26 +2632,12 @@ function renderEntryTable(byRow){
       <td>${isShip
         ? `<span class="ship-today">${todayVal!=null ? numFmt(todayVal) : '—'}</span>`
         : `<input type="number" min="0" class="row-input" data-order="${escapeHtml(o.id)}" value="${todayVal!=null?todayVal:''}">`}</td>
-      ${/* ⚠️ แถวส่งของไม่มีช่องเลือก · note ของแถวนั้นคือคำว่า "จากใบส่งสินค้า" ที่ระบบใช้บอกที่มา
-             ทับแล้วคอลัมน์แหล่งที่มากับตัวกรองของหน้าแก้ไขรายการจะนับยอดนั้นเป็นยอดคีย์มือ
-           ⚠️ ค่าเดิมที่ไม่อยู่ใน ENTRY_NOTES ต้องยังเลือกค้างและอ่านออก — เกิดได้จริงเมื่อ
-             เครื่องอื่นใช้รายการคนละชุด หรือรายการถูกแก้ทีหลัง · ทำให้หายคือทำข้อมูลของคนอื่นหาย */''}
+      ${/* ⚠️ แถวส่งของไม่มีปุ่ม · note ของแถวนั้นคือคำว่า "จากใบส่งสินค้า" ที่ระบบใช้บอกที่มา
+             ทับแล้วคอลัมน์แหล่งที่มากับตัวกรองของหน้าแก้ไขรายการจะนับยอดนั้นเป็นยอดคีย์มือ */''}
       <td>${isShip
         ? `<span class="row-note-na" title="ยอดส่งของคีย์ที่หน้าใบส่งสินค้า — ช่องหมายเหตุของแถวนั้นระบบใช้บอกที่มาของยอด">—</span>`
-        : `<select class="row-note${carried ? ' carried' : ''}" data-order="${escapeHtml(o.id)}"`
-          + `${carried ? ` title="ต่อเนื่องมาจากวันที่ ${escapeHtml(fmtDateTH(carried.date))} — เลือกใหม่เพื่อเปลี่ยน หรือเลือก ${escapeHtml(NOTE_CLEARED)} เพื่อปิดเรื่องนี้"` : ''}>`
-          + `<option value=""${ownNote ? '' : ' selected'}>`
-          /* วันที่รูปสั้น วัน/เดือน — ตัวเต็มอยู่ใน title ของช่อง
-           * ⚠️ `date` เป็นวันปฏิทินล้วนรูป YYYY-MM-DD (A2/C1) ตัดด้วยตำแหน่งได้ ไม่ต้องแปลงเป็น Date
-           *    ซึ่งจะเลื่อนวันเพราะเขตเวลา · ปีหายจากป้ายแต่ยังอยู่ใน title ซึ่งพอสำหรับ
-           *    เรื่องที่ค้างข้ามปี (พบยาก) และได้ที่คืนมา ~38px ให้ตัวเหตุผลที่คนต้องอ่าน */
-          + `${carried ? `↩ ${escapeHtml(carried.note)} · ${escapeHtml(carried.date.slice(8,10)+'/'+carried.date.slice(5,7))}` : '— ไม่ระบุ —'}</option>`
-          + ENTRY_NOTES.map(x=>`<option value="${escapeHtml(x)}"${x===ownNote?' selected':''}>${escapeHtml(x)}</option>`).join('')
-          + (ownNote && !ENTRY_NOTES.includes(ownNote)
-              ? `<option value="${escapeHtml(ownNote)}" selected>${escapeHtml(ownNote)} (ค่าเดิม)</option>` : '')
-          + `</select>`
-          // ข้อความปฏิเสธขึ้นใต้ช่องของแถวนั้น ไม่ใช่ toast ล่างจอ (เจ้าของเคาะ 11 ธ.ค. 2569 — ไกลช่อง หายเองใน 2–3 วิ)
-          + (msg ? `<div class="note-msg" role="status">${escapeHtml(noteMsgText(msg))}</div>` : '')}</td>
+        : noteBtnHtml(o, date, old ? null : ownNote ? {note: ownNote, date} : carried, old,
+            (fixIndex[o.id+'|'+currentProcess] || {}).fixDate, live, voidK.has(todayKey))}</td>
     </tr>`;
   });
 
@@ -2719,37 +2698,8 @@ function renderEntryTable(byRow){
     });
   });
 
-  /* ช่องเลือกเหตุผล
-   *
-   * ⚠️ วาดตารางใหม่ **เฉพาะตอนที่หน้าตาของตารางเปลี่ยนจริง** — `saveEntryNote()` บอกมาเอง
-   *    เปลี่ยนเหตุผลของรายการที่มีอยู่แล้วไม่ทำให้ช่องไหนบนตารางเปลี่ยนเลย (เหตุผลอยู่ในตัว
-   *    `select` ซึ่งเบราว์เซอร์อัปเดตให้แล้ว) การวาดใหม่จึงเป็นงานเปล่า
-   *    และไม่ใช่งานเปล่าที่ถูก ๆ — ตารางขนาดของจริง (712 ใบ) วาดครั้งละ ~95 ms
-   *    ส่วนการกดลูกศรยิง change **ทุกครั้ง** ต่างจากช่องยอดที่ยิงครั้งเดียวตอนออกจากช่อง
-   *    ไล่เหตุผลจากตัวแรกถึงตัวท้ายจึงเคยเสียเวลาวาดตารางเปล่า ๆ เจ็ดรอบ
-   *    (ผู้ตรวจ #115 วัดได้ 274 ms ต่อการกดลูกศรหนึ่งครั้งบนตาราง 712 ใบ)
-   *
-   * ⚠️ แต่ตอนที่ **ต้อง** วาดก็ต้องวาดจริง ๆ — **เงื่อนไขอยู่ที่ค่าที่ `saveEntryNote()` คืน
-   *    ที่เดียว ไปอ่านที่นั่น** · หลักการคือวาดใหม่เมื่อสิ่งที่ตาเห็นในแถวเปลี่ยน
-   *    (ช่อง "ยอดวันนี้" · ป้ายสืบทอด · ตัวเลือก "(ค่าเดิม)") ดู `CLAUDE.md` ประกอบ
-   *
-   *    ⚠️ **ห้ามเขียนรายการกรณีไว้ตรงนี้** — เคยเขียนแล้วสามรอบ และนับไม่ครบทั้งสามรอบ
-   *    (#115 ตกข้อ "ค่าเดิมนอกรายการ" · #117 ตกทั้งสองทิศของความว่าง รอบละทิศ)
-   *    รายการที่ต้องนับมือให้ตรงกับโค้ดที่อยู่คนละที่ คือของที่จะหลุดเสมอ */
-  document.querySelectorAll('#entryTable select.row-note').forEach(sel=>{
-    sel.addEventListener('change', function(){
-      const oid = this.dataset.order, key = oid+'|'+currentProcess+'|'+date;
-      const res = saveEntryNote(oid, currentProcess, date, {note: this.value});
-      const hadMsg = !!noteMsg && noteMsg.key === key;
-      if(!res.ok) noteMsg = {key, why: res.why};
-      else if(hadMsg) noteMsg = null;   // บันทึกได้แล้ว ข้อความปฏิเสธเก่าของแถวนี้ต้องไม่ค้าง
-      renderRecordEditor();
-      renderSyncBadge();
-      /* ถูกปฏิเสธต้องวาดใหม่เสมอ — ดีดช่องกลับเป็นค่าที่บันทึกไว้ และขึ้นข้อความใต้ช่อง
-       * ⚠️ ไม่ต้องคืนโฟกัสเองแล้ว `renderEntryTable()` คืนให้ช่องเหตุผลเอง (ดูที่นั่น) */
-      if(!res.ok || res.redraw || hadMsg) renderEntryTable(oid);   // ส่งใบนี้ = วาดเพราะคนกดที่แถวนี้ ต้องเลื่อนตาม
-    });
-  });
+  /* 🚫 ไม่มีช่องเลือกแล้วตั้งแต่ใบ 5 — ตัวจับ `change` ถูกถอด ปุ่มหมายเหตุผูกคลิกครั้งเดียวที่ `#entryTable` (ท้ายบล็อกหน้าต่าง)
+   *    รอลบ (ใบ 6): `byRow` ข้างบน · `.note-msg` ใน `noteGap()` กับ CSS — ไม่มีใครสร้างแล้ว */
   noteDlgSync();   // หน้าต่างที่เปิดอยู่: เทียบค่าที่เพิ่งซิงค์มากับตอนเปิด (ใบ 3 · ข้อ 10 61)
 }
 
@@ -2929,10 +2879,19 @@ function noteGap(el){
   return {sc, seen: r.bottom > top && r.top < bottom, d: r.top < top ? r.top - top : rb > bottom ? Math.min(rb - bottom, r.top - top) : 0};
 }
 
-/** สถานะของหมายเหตุที่ตาเห็นบนแถว — ว่าง · ปิด · ข้อความ (หลักการวาดใหม่ของ `saveEntryNote()`) */
-function noteLook(s){
-  const t = String(s==null?'':s).trim();
-  return !t ? 'ว่าง' : t === NOTE_CLEARED ? 'ปิด' : 'ข้อความ';
+/** ปุ่มในเซลล์หมายเหตุ (ใบ 5 · หน้าตาตาม mock ของ Mira) · `cur` = เหตุผลปัจจุบัน `{note, date}` ของวันนั้นหรือยกมา · `fx` = วันของวิธีแก้ล่าสุด
+ *  🚨 ทุกค่าที่ลง `title` `aria-label` และเนื้อปุ่มผ่าน `escapeHtml()` (G3) · ป้ายฟ้าห้ามสีเขียว ห้ามคำ "แก้แล้ว" (ไม่มีการปิดเรื่อง) */
+function noteBtnHtml(o, date, cur, old, fx, live, voided){
+  const r = d => live[o.id+'|'+currentProcess+'|'+d] || {}, who = v => String(v || '').trim() || 'ไม่ได้ลงชื่อไว้';
+  const full = d => ndDm(d)+'/'+(+d.slice(0,4)+543), own = cur && cur.date === date, f = cur && fx ? r(fx) : null;
+  const label = old ? 'ปิดแล้ว (ข้อมูลเก่า)' : !cur ? '+ เหตุผล' : own ? cur.note.trim() : `↩ ${cur.note.trim()} · ${ndDm(cur.date)}`;
+  const title = (old ? `วันที่ ${full(date)} มีคำปิดจากข้อมูลเก่า — เหตุผลก่อนหน้านี้ไม่ยกมาแล้ว` : !cur ? 'ยังไม่มีเหตุผล'
+    : `${own ? 'เหตุผลของวันนี้' : 'ยกมาตั้งแต่ '+full(cur.date)}: ${cur.note.trim()} · ${who(r(cur.date).noteBy)}`)
+    + (f ? ` · วิธีแก้ล่าสุด ${ndDm(fx)}: ${String(f.fixNote || '').trim()} · ${who(f.fixBy)}` : '') + (voided ? ' · รายการของวันนี้ถูกยกเลิกไว้' : '');
+  return `<button type="button" class="row-note${old ? ' old' : !cur ? ' empty' : own ? '' : ' carried'}${voided ? ' voided' : ''}${ndFlash === o.id ? ' saved' : ''}"`
+    + ` data-order="${escapeHtml(o.id)}" aria-haspopup="dialog" title="${escapeHtml(title)}"`
+    + ` aria-label="${escapeHtml(`หมายเหตุ ${o.poNo}: ${label}` + (f ? ' · มีวิธีแก้ '+ndDm(fx) : ''))}"><span class="nb-t">${escapeHtml(label)}</span>`
+    + (f ? `<span class="fx">วิธีแก้ ${escapeHtml(ndDm(fx))}</span>` : '') + '</button>';
 }
 
 /** ข้อความใต้ช่องเหตุผลของแถวที่ถูกปฏิเสธ · ข้อความ voided คือข้อความเดิมของ toast ทุกตัวอักษร (ย้ายแค่ที่) */
@@ -2956,8 +2915,8 @@ function noteMsgText(m, typed, fix){   // typed = เหตุผลที่พ
  *  ⚠️ **ตรวจครบทุกส่วนก่อน แล้วเขียนครั้งเดียว `updatedAt` เดียว** — ขาดข้อเดียวไม่เขียนอะไรเลยทั้งสองส่วน
  *  คืน `{ok, changed, redraw}` หรือ `{ok:false, why}` (ไม่มีอะไรถูกเขียน)
  *  · `why`: `ship` `voided` `legacyClosed` `long` `reserved` `noName` `nameLong` `fixLong` `noReason`
- *    ผู้เรียกเอาไปขึ้นข้อความใต้ช่องของแถวนั้น (`noteMsgText`) · ต้องวาดใหม่เสมอเพื่อดีดช่องกลับ
- *  · `redraw` = ตารางต้องถูกวาดใหม่ไหม (หลักการอยู่ที่ `return` ของทาง record เดิม)
+ *    หน้าต่างเอาไปขึ้นข้อความใต้ช่องที่ผิด (`noteMsgText`) · `reserved` รวม `NOTE_CLEARED` (ไม่มีการปิดเรื่องแล้ว)
+ *  · `redraw` = `changed` ตั้งแต่ใบ 5 — เขียนเมื่อไหร่ปุ่มของแถวเปลี่ยนเสมอ (ข้อความ · ป้ายฟ้า)
  *  ⚠️ ลำดับด่าน: ส่งของ → ยกเลิกไว้ → วันคำปิดเก่า → ส่วนเหตุผล → ส่วนวิธีแก้ → ค่าไม่เปลี่ยน · ห้ามสลับ
  *
  *  ⚠️ ด่านเดียวกับ saveEntryValue — ยอดส่งของมีทางเขียนทางเดียวคือหน้าใบส่งสินค้า (A2)
@@ -2984,12 +2943,9 @@ function saveEntryNote(orderId, process, date, patch){
    *    saveEntryValue ปลุกรายการที่ยกเลิกให้เมื่อพิมพ์ยอดทับ เพราะนั่นคือการกู้คืนโดยเจตนา
    *    แต่การใส่เหตุผลไม่ใช่ — ปลุกแล้วยอดที่ถูกยกเลิกจะกลับเข้ายอดสะสมโดยคนกดไม่ได้สั่ง (B1) */
   if(rec && rec.voided) return {ok:false, why:'voided'};
-  /* 🚧 ของชั่วคราวใบ 1–4 (ช่องเลือกยังอยู่ · ใบ 5 ถอด): ช่องเลือกส่ง `{note}` อย่างเดียว จึงยังปิดเรื่อง
-   *    และเปิดวันคำปิดได้ · ชื่อบังคับเฉพาะเมื่อส่ง `noteBy` มา (ช่องเลือกไม่รู้ว่าใครเลือก ชื่อจึงถูกเขียนว่าง) */
-  const viaSelect = !('noteBy' in patch) && !('fixNote' in patch);
   /* วันที่เคยกด "เคลียร์แล้ว" (ข้อมูลเก่า) อ่านอย่างเดียวทั้งวัน — เจ้าของเคาะ 13 ธ.ค. 2569
    * คำปิดคือเครื่องหมายเดียวที่บอกว่าเรื่องเก่าจบตรงนั้น ทับเมื่อไหร่เหตุผลก่อนปิดกลับมายกต่อ */
-  if(!viaSelect && cur.trim() === NOTE_CLEARED) return {ok:false, why:'legacyClosed'};
+  if(cur.trim() === NOTE_CLEARED) return {ok:false, why:'legacyClosed'};
   const set = {};
   if('note' in patch){
     const note = one(patch.note), by = note ? one(patch.noteBy) : '';   // ล้างเหตุผล = ล้างชื่อด้วย
@@ -3000,9 +2956,9 @@ function saveEntryNote(orderId, process, date, patch){
     if(note.length > NOTE_MAX) return {ok:false, why:'long'};
     if(note === SOURCE_SHIP_IMPORT || note === SOURCE_DELIVERY) return {ok:false, why:'reserved'};
     /* คำปิดเก่าเป็นคำสงวนของทางหน้าต่าง — เขียนลงไปแล้ววันนั้นติด `legacyClosed` ถาวร ไม่มีที่ไหนปลดได้
-     * (หน้าแก้ไขรายการแก้ `note` ไม่ได้) และวิธีแก้วันนั้นหายจาก `buildFixIndex` (Tess #154) · ช่องเลือกยังปิดได้จนใบ 5 */
-    if(!viaSelect && note === NOTE_CLEARED) return {ok:false, why:'reserved'};
-    if(note && !by && 'noteBy' in patch) return {ok:false, why:'noName'};
+     * (หน้าแก้ไขรายการแก้ `note` ไม่ได้) และวิธีแก้วันนั้นหายจาก `buildFixIndex` (Tess #154) · ทุกทาง ไม่มีข้อยกเว้น (ใบ 5) */
+    if(note === NOTE_CLEARED) return {ok:false, why:'reserved'};
+    if(note && !by) return {ok:false, why:'noName'};   // ชื่อบังคับทุกทาง — ไม่ส่ง `noteBy` มา = ไม่มีชื่อ (ใบ 5)
     if(by.length > NAME_MAX) return {ok:false, why:'nameLong'};
     // ⚠️ เทียบกับค่าดิบ ไม่ trim ฝั่งค่าเดิม — `' เครื่องเสีย '` ที่ซิงค์มาต้องถูกเขียนเป็นค่าที่ตัดแล้วได้
     //    ไม่งั้นเลือก 'เครื่องเสีย' แล้วไม่บันทึก ช่องเด้งกลับเป็น "(ค่าเดิม)" (ผลตรวจ codex)
@@ -3041,9 +2997,8 @@ function saveEntryNote(orderId, process, date, patch){
      *    "ใครกรอกเหตุผล/วิธีแก้" เก็บใน `noteBy` `fixBy` แทน (13 ธ.ค. 2569) — ชื่อที่พิมพ์เอง ไม่ใช่ชื่อเครื่อง */
     // ⚠️ ล้างค่าเขียน '' เสมอ ห้าม delete — ฟิลด์ที่หายไป Apps Script คืนค่าเดิมให้ (KEEP_IF_ABSENT)
     Object.assign(rec, set, {updatedAt: now, _dirty: true});
-    saveState();
-    doSync();
-    /* ⚠️ ค่าเดิมที่เป็นค่านอกรายการต้องวาดใหม่ — ตัวเลือก "(ค่าเดิม)" ถูกวาดไว้เฉพาะตอนที่
+    /* 📜 **ทั้งสองบล็อกนี้เป็นประวัติถึงใบ 4 ไม่ใช่กฎ** — ใบ 5 คืน `redraw:true` ทุกครั้งที่เขียน (หน้าต่างบันทึกนาน ๆ ครั้ง)
+     *    `noteLook()` ช่องเลือก และตัวเลือก "(ค่าเดิม)" ถูกถอดแล้ว · ⚠️ ค่าเดิมที่เป็นค่านอกรายการต้องวาดใหม่ — ตัวเลือก "(ค่าเดิม)" ถูกวาดไว้เฉพาะตอนที่
      *    มันเป็นค่าปัจจุบันของแถว · เปลี่ยนไปค่าอื่นแล้วไม่วาดใหม่ มันจะค้างอยู่ในรายการ
      *    แล้วถ้าคนเลือกย้อนกลับไปหามัน จะได้ข้อความ "เหตุผลนี้ไม่อยู่ในรายการ"
      *    ทั้งที่มันอยู่บนจอตรงหน้า = จอกับพฤติกรรมไม่ตรงกัน ซึ่งเป็นสิ่งที่การประหยัด
@@ -3061,8 +3016,6 @@ function saveEntryNote(orderId, process, date, patch){
      *    ข้อความหนึ่งไปอีกข้อความ ไม่มีอะไรบนตารางเปลี่ยน จึงไม่ต้องวาด
      *    ⚠️ `|| !ENTRY_NOTES.includes(cur)` เป็นของชั่วคราวตราบที่ยังเป็นช่องเลือก (ตัวเลือก "(ค่าเดิม)"
      *       ข้างบน) · ลบพร้อมช่องเลือกในใบถัดไป */
-    return {ok:true, changed:true,
-      redraw: 'note' in set && (noteLook(cur) !== noteLook(set.note) || !ENTRY_NOTES.includes(cur))};
   } else {
     // ไม่มีรายการ และทุกค่าว่าง = ไม่ถึงตรงนี้ (`set` ว่าง) · ไม่สร้างแถวเปล่า
     /* ⚠️ เจ้าของเลือก 27 ต.ค. 2026 ให้เลือกเหตุผลได้แม้ยังไม่คีย์ยอด แล้ว **บันทึกยอดเป็น 0**
@@ -3076,14 +3029,14 @@ function saveEntryNote(orderId, process, date, patch){
   }
   saveState();
   doSync();
-  return {ok:true, changed:true, redraw:true};   // แถวใหม่โผล่บนตาราง ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0
+  return {ok:true, changed:true, redraw:true};   // ปุ่มของแถวเปลี่ยน · แถวใหม่: ช่อง "ยอดวันนี้" เปลี่ยนจากว่างเป็น 0 ด้วย
 }
 
 /* ---------- หน้าต่างเหตุผล + ลงชื่อ + วิธีแก้รายวัน (13 ธ.ค. 2569 · ใบ 2/5 ส่วนกรอก) ----------
  * HTML คงที่ `#noteDlg` นอก `<main>` — ตารางถูกเขียนทับทุกรอบซิงค์ อยู่ในนั้นแล้วหายกลางที่พิมพ์ (เกณฑ์ข้อ 9)
- * ยังไม่มีทางเปิดจากตาราง (ใบ 5 ต่อปุ่มในเซลล์) · ⚠️ ถือ `oid proc date` ของตอนเปิด ห้ามอ่าน `currentProcess`
+ * เปิดจากปุ่มในเซลล์หมายเหตุ (ใบ 5 · `noteBtnHtml`) · ⚠️ ถือ `oid proc date` ของตอนเปิด ห้ามอ่าน `currentProcess`
  * หรือ `#entryDate` ตอนบันทึก · สถานะอยู่ใน `noteDlgAt` ไม่ลง `state` (E1) · ชื่อตัวแปรห้ามซ้ำ id ของอิลิเมนต์ */
-let noteDlgAt = null;
+let noteDlgAt = null, ndFlash = null;   // ndFlash = ใบที่เพิ่งบันทึก ปุ่มขอบเขียวชั่วครู่ (Mira · ไม่ใช่สถานะ "แก้แล้ว")
 const ndEl = id => document.getElementById(id), ndDm = d => d.slice(8,10)+'/'+d.slice(5,7);
 const ndVals = () => ({note: ndEl('ndNote').value, noteBy: ndEl('ndNoteBy').value, fixNote: ndEl('ndFix').value, fixBy: ndEl('ndFixBy').value});
 function ndSetFoot(text, bad){ ndEl('ndFoot').textContent = text; ndEl('ndFoot').classList.toggle('bad', !!bad); }
@@ -3189,7 +3142,7 @@ function ndBack(at){
   if(g && g.d) g.sc.scrollBy(0, g.d);
 }
 /** ปุ่มบันทึกปุ่มเดียว — ส่งเฉพาะส่วนที่เปลี่ยน · พิมพ์ชื่อลงช่องของส่วนไหน = ส่วนนั้นเปลี่ยน (แก้ชื่อที่ลงผิด)
- *  ⚠️ ส่วนเหตุผลต้องส่ง `noteBy` ทุกครั้ง — ตัวบันทึกแยกทางหน้าต่างจากช่องเลือกด้วยรูปของ patch (Tess #154) */
+ *  ⚠️ ส่วนเหตุผลต้องส่ง `noteBy` ทุกครั้ง — ตัวบันทึกบังคับชื่อทุกทาง ไม่ส่งมา = ไม่มีชื่อ (Tess #154 · ใบ 5) */
 function saveNoteDlg(){
   const at = noteDlgAt, v = ndVals(), one = x => x.trim();
   if(!at || ndEl('ndSave').disabled) return;
@@ -3201,7 +3154,8 @@ function saveNoteDlg(){
     ? {why:'noText', f:'ndFixBy'} : saveEntryNote(at.oid, at.proc, at.date, Object.assign({}, rc && {note: v.note, noteBy: v.noteBy}, fc && {fixNote: v.fixNote, fixBy: v.fixBy}));
   ['ndNote','ndNoteBy','ndFix','ndFixBy'].forEach(id=>ndEl(id).classList.remove('bad'));
   ndEl('ndNoteMsg').hidden = ndEl('ndFixMsg').hidden = true;
-  if(res.ok){ closeNoteDlg(); if(res.changed){ renderEntryTable(); renderRecordEditor(); renderSyncBadge(); ndBack(at); } return; }
+  if(res.ok){ closeNoteDlg(); if(res.changed){ ndFlash = at.oid; renderEntryTable(); renderRecordEditor(); renderSyncBadge(); ndBack(at);
+    setTimeout(()=>{ if(ndFlash !== at.oid) return; ndFlash = null; const b = noteInputOf(at.oid); if(b) b.classList.remove('saved'); }, 1400); } return; }
   // ถูกปฏิเสธ: ข้อความในหน้าต่าง ไม่ปิด คำที่พิมพ์อยู่ครบ เคอร์เซอร์ไปช่องที่ผิด · ยกเลิก/ปิดจากเครื่องอื่นระหว่างเปิด → ล็อกปุ่ม
   const f = {long:'ndNote', reserved:'ndNote', fixLong:'ndFix', noReason:'ndFix', noName: rc && one(v.note) && !one(v.noteBy) ? 'ndNoteBy' : 'ndFixBy',
     nameLong: rc && one(v.noteBy).length > NAME_MAX ? 'ndNoteBy' : 'ndFixBy', voided:'ndVoided', legacyClosed:'ndOld'}[res.why] || res.f || 'ndNote';
@@ -3251,6 +3205,8 @@ ndEl('noteDlg').addEventListener('paste', e=>{   // วางยาวเกิ�
 ndEl('noteDlg').addEventListener('mousedown', e=>{ if(e.target.id === 'noteDlg') e.preventDefault(); });
 ndEl('ndClose').addEventListener('click', closeNoteDlg);
 ndEl('ndSave').addEventListener('click', saveNoteDlg);
+// ปุ่มในเซลล์หมายเหตุ — ผูกครั้งเดียวที่ตาราง (ของคงที่ใน HTML) ไม่ผูกใหม่ทุกครั้งที่วาด · Enter/Space บนปุ่มยิง click เอง
+ndEl('entryTable').addEventListener('click', e=>{ const b = e.target.closest('button.row-note'); if(b) openNoteDlg(b.dataset.order); });
 ndEl('ndVoided').textContent = noteMsgText({why:'voided'}); ndEl('ndOld').textContent = noteMsgText({why:'legacyClosed'});   // ฉบับเดียว ห้ามเขียนซ้ำใน HTML
 
 /* ---------- Render: ยอดคงคลัง FG ---------- */
